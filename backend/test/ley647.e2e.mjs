@@ -8,6 +8,7 @@
  */
 // Lee backend/.env (SEED_ADMIN_PASSWORD, API_URL) sin pisar variables ya definidas: el mismo comando sirve en
 // Linux y en Windows, sin anteponer VARIABLE=valor. Requiere Node 20.12+ (en versiones anteriores, definirlas a mano).
+import { loginCompleto } from './primer-ingreso.mjs';
 try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* sin .env o Node sin loadEnvFile */ }
 const API = process.env.API_URL ?? 'http://127.0.0.1:3000/api';
 const PASSWORD = process.env.SEED_ADMIN_PASSWORD;
@@ -24,8 +25,7 @@ async function req(token, method, path, body, isForm) {
   return { status: r.status, data: ct.includes('json') ? await r.json() : await r.arrayBuffer(), headers: r.headers };
 }
 async function login(email) {
-  const r = await req(null, 'POST', '/auth/login', { email, password: PASSWORD });
-  if (r.status !== 200) throw new Error(`login ${email}: ${r.status} ${JSON.stringify(r.data)}`);
+  const r = await loginCompleto(req, email, PASSWORD);
   return r.data.accessToken;
 }
 const iso = (n, base = new Date()) => { const d = new Date(base); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -151,7 +151,7 @@ ok(trasDic.estado === 'AUTORIZADA', 'con el dictamen favorable la autoriza la es
 r = await req(laura, 'GET', `/solicitudes/${salud.id}/disposicion.pdf`);
 ok(r.status === 200 && Buffer.from(r.data).subarray(0, 4).toString() === '%PDF', 'la titular descarga la disposición en PDF', r.status);
 const disp = trasDic.instrumentos?.find((i) => i.tipo === 'DISPOSICION');
-ok(!!disp && /^\d+\/\d{4}$/.test(disp.numero), `la disposición queda numerada (${disp?.numero})`, trasDic.instrumentos);
+ok(!!disp && /^\d+\/\d{2}$/.test(disp.numero) && disp.serie === 'LICENCIAS', `la disposición queda numerada en la serie LICENCIAS (${disp?.numero})`, trasDic.instrumentos);
 
 // ── Art. 350: al cesar un suplente se cancelan sus licencias, salvo maternidad y adopción ──────────────────────
 const diego = porLegajo['D-004'];

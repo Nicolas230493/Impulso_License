@@ -23,6 +23,7 @@ import { ReemplazosModule } from './modules/reemplazos/reemplazos.module';
 import { AsistenciasModule } from './modules/asistencias/asistencias.module';
 import { ReportesModule } from './modules/reportes/reportes.module';
 import { NomencladorModule } from './modules/nomenclador/nomenclador.module';
+import { SecretariaModule } from './modules/secretaria/secretaria.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { NomencladorModule } from './modules/nomenclador/nomenclador.module';
     AsistenciasModule,
     ReportesModule,
     NomencladorModule,
+    SecretariaModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

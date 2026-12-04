@@ -1,0 +1,245 @@
+IMPULSO LICENSE — RESUMEN DEL TRABAJO REALIZADO (04/12/2026)
+==============================================================
+
+Índice
+  1. Verificación inicial del proyecto
+  2. Correcciones (CI, E2E, dependencias)
+  3. Entorno local
+  4. Adecuación a la documentación de Secretaría
+     4.1 Modelo de datos y migración
+     4.2 Estructura del IES
+     4.3 Libro de disposiciones, SR-01, tramos y etiquetas
+     4.4 Asistencia y actas de inasistencia
+     4.5 Documentos oficiales
+     4.6 Importación de la documentación existente
+     4.7 API nueva (/api/secretaria)
+     4.8 Frontend
+     4.9 Seed
+  5. Pruebas
+  6. Pendientes y decisiones abiertas
+  7. Archivos creados y modificados
+
+
+1. VERIFICACIÓN INICIAL DEL PROYECTO
+------------------------------------
+Se compiló y se probó backend y frontend. Aparecieron tres problemas:
+  - Un test de CI desactualizado (repositorio.spec.ts).
+  - Los E2E fallaban porque el seed obliga a cambiar la contraseña en el primer ingreso.
+  - npm audit informaba una vulnerabilidad crítica.
+
+
+2. CORRECCIONES
+---------------
+- src/repositorio.spec.ts: se actualizó la regla. Todas las líneas "npm ci" del workflow deben llevar
+  --ignore-scripts.
+- test/primer-ingreso.mjs (nuevo): helpers completarPrimerIngreso / loginCompleto. Completan el cambio
+  obligatorio de contraseña (a una temporal y de vuelta a la original) y siguen el flujo.
+- test/smoke, seguridad y ley647 .e2e.mjs: ahora usan loginCompleto. Además, smoke verifica que con el
+  cambio de contraseña pendiente la API responda 403.
+- Se mantiene debeCambiarPassword=true en el seed (hallazgo 5 del spec de seguridad).
+- package-lock.json: cross-spawn actualizado a 7.1.2 (vulnerabilidad crítica de npm audit).
+
+
+3. ENTORNO LOCAL
+----------------
+- El volumen viejo de Docker tenía otras credenciales (error P1000). Con autorización, se borró el
+  volumen y se volvió a ejecutar "npm run preparar".
+- "npm run dev" verificado.
+- PENDIENTE: la base local tiene una versión anterior de la migración de Secretaría. Le faltan los
+  ALTER que vuelven opcionales cuil y turno. Hay que resetearla:
+      cd backend && npx prisma migrate reset   (con DATABASE_URL = DATABASE_URL_MIGRACIONES)
+  Prisma exige el consentimiento explícito del usuario para ejecutarlo. Hacerlo a mano o confirmarlo.
+
+
+4. ADECUACIÓN A LA DOCUMENTACIÓN DE SECRETARÍA
+----------------------------------------------
+Fuente: "Impulso License — Adecuación a la documentación de Secretaría.md".
+Criterio: no se copió al repositorio ningún dato personal de los archivos de Secretaría. Los
+importadores se construyeron a partir de la estructura documentada en el spec, y los tests usan
+datos ficticios.
+
+4.1 Modelo de datos y migración
+  Migración: prisma/migrations/20261204120000_secretaria_ies/migration.sql
+  - Enums nuevos: Sexo, SerieDisposicion (LICENCIAS / ...), TipoImportacion, EstadoLoteImportacion,
+    EstadoItemImportacion. Se agregan los estados de asistencia RETIRO y PARO y el tipo de instrumento
+    ACTO.
+  - Institución: cuof, región, localidad, nivel, título y nombre de la autoridad.
+  - Docente: sexo y apellido de soltera. El cuil pasa a ser opcional.
+  - Cargo: codigoOficial (Res. 872/02).
+  - Espacio curricular: carrera, año de la carrera y división.
+  - Designación: sede, número de instrumento, períodos (alta y baja). El turno pasa a ser opcional.
+  - Solicitud: continua, tramo, reconocimientos médicos.
+  - Instrumento legal: serie, correlativo y año (con clave única).
+  - Modelos nuevos: Sede, Carrera, PeriodoDesignacion, ReconocimientoMedico, CalendarioEscolar,
+    ActaInasistencia, ImportacionLote, ImportacionItem.
+  - Migración de datos:
+      · planillaIL de cada motivo según su agrupación (1 → IL1; 2, 3 y 4 → IL2).
+      · Las disposiciones existentes pasan a la serie LICENCIAS con formato "N/AA".
+      · Las secuencias DISPOSICION pasan a DISPOSICION_LICENCIAS.
+
+4.2 Estructura del IES
+  - Sedes y anexos. Solo puede haber una sede principal.
+  - Carreras con la sigla de la "Lista de siglas" de la planilla mensual (PEP, PEI, ...).
+  - Calendario escolar por mes: días de clase (CL) y de otras obligaciones (OC).
+  - Feriados, asuetos y recesos con su motivo y un rango opcional.
+  - Atajos de siglas de licencias (EC, AF, LT, ...) vinculados al nomenclador.
+
+4.3 Libro de disposiciones, SR-01, tramos y etiquetas
+  - Disposiciones numeradas por serie, institución y año ("N/AA"), cada serie con su propia secuencia.
+    Los actos registrados sin número se marcan S/N.
+  - El dictamen registra los datos del formulario SR-01: fecha de solicitud, período que otorga
+    Reconocimientos Médicos (desde/hasta), tipo de licencia según RM y auditor. Los datos del familiar
+    enfermo se guardan cifrados (AES-256-GCM).
+  - Largo tratamiento (1.2): tramos de 30 días (GET/POST /solicitudes/:id/tramos), con el acumulado,
+    el % de haberes de cada tramo y los días que restan al 100 %.
+  - Etiquetas del trámite: FALTA_RM, DOCUMENTACION_INCOMPLETA, FUERA_DE_TERMINO, RESERVADO y CONTINUA.
+    Se devuelven en el detalle de la solicitud y alimentan el tablero de Secretaría.
+  - Funciones puras en secretaria/normalizacion.ts y secretaria/tramite.ts: DNI, fechas, artículos,
+    letra de revista, siglas, obligaciones del mes y resumen de tramos.
+
+4.4 Asistencia y actas de inasistencia
+  - Se agregan los estados RETIRO y PARO, en el backend y en la pantalla de Asistencia.
+  - Acta de inasistencia (secretaria/actas.service.ts):
+      · Un cron de lunes a viernes a las 8:30 genera, por docente, las actas de las ausencias sin
+        justificar cuyo plazo venció.
+      · El plazo por defecto es de 2 días hábiles y no cuenta los feriados.
+      · No genera acta si una solicitud en trámite u otorgada cubre ese día.
+      · El acta sale en PDF y se registra el envío por mail (a quién y cuándo).
+      · Todo queda en la auditoría.
+
+4.5 Documentos oficiales (secretaria/documentos/)
+  - IL-01 (agrupación 1) e IL-02 (agrupaciones 2, 3 y 4):
+      · El mes del informe es el de la fecha de inicio de la licencia. Hay una fila por designación.
+      · El IL-01 solo incluye licencias con SR-01. Usa el período de RM y la columna "Establec. hasta".
+      · Columnas: DNI, sexo, apellido (de soltera), código de cargo 872/02, descripción, letra de
+        revista, código, artículo, instrumento D/R, desde y hasta ("continua" cuando corresponde).
+      · Cada fila se valida: DNI, fechas, código según la planilla, artículo y revista según la
+        variante, instrumento y código de cargo. Las filas con problemas aparecen como "observadas"
+        y no se imprimen.
+      · PDF apaisado con folios de 15 filas, encabezado oficial y firma en cada folio.
+  - Planilla mensual en Excel: encabezado (CUE, CUOF, región, días hábiles, feriados), listados por
+    cargos y por horas cátedra, licencias con sigla y período, inasistencias justificadas e
+    injustificadas, paros, totales y firmas.
+  - Planilla de asistencia personal anual en PDF, de febrero a diciembre, una hoja por designación.
+  - Constancia de servicios prestados en PDF:
+      · Fecha en letras.
+      · Leyenda del InSSSeP para suplentes ("primera obligación ... del año siguiente").
+      · Usa los períodos de alta y baja de cada designación.
+  - Informe de licencias por docente para RR.HH.: número de disposición en formato CUOF-NNN-AAAA,
+    número de RM y alta médica. Las licencias con reserva figuran como "Licencia con reserva".
+  - Nota de elevación con la lista de adjuntos marcada (DL 01, TP 01, dictamen, DJ 01, DJ 02,
+    certificado médico, historia clínica, ...). Lleva solo código y artículo, nunca el motivo.
+
+4.6 Importación de la documentación existente (secretaria/importacion/)
+  - Planilla mensual (.xlsx):
+      · Encuentra los listados por el texto del encabezado, no por la posición.
+      · Agrupa por DNI normalizado.
+      · Separa apellido y nombre, año y división, y la fecha que aparece dentro de la disposición.
+  - Constancias de servicios (.docx, varias a la vez):
+      · Lectura segura del ZIP, con protección contra zip bombs.
+      · Los archivos .doc se marcan como conflicto con el aviso "guárdelo como .docx".
+      · Ignora los archivos temporales (~$...).
+  - Analizar no escribe datos: genera un lote con su cola de revisión, donde cada ítem queda como
+    NUEVO, EXISTENTE o CONFLICTO. Ejemplos de conflicto: un DNI con dígitos de más, un DNI con dos
+    nombres o un nombre con dos DNI.
+  - Cada ítem se puede corregir (DNI, apellido, nombre) o descartar.
+  - Aplicar procesa cada ítem en su propia transacción y crea docentes, carreras, cargos, espacios,
+    designaciones y períodos. Reaplicar un lote no duplica nada.
+
+4.7 API nueva: /api/secretaria (SecretariaModule, marcado con @ExponeEntidad('solicitud'))
+  GET  sedes | POST sedes | PUT sedes/:id                         (cargos.gestionar)
+  GET  carreras | POST carreras | PUT carreras/:id                (cargos.gestionar)
+  GET  calendario?anio= | PUT calendario | POST no-laborables     (institucion.gestionar)
+  GET  siglas
+  GET  tablero                                                    (licencias.revisar / ver_todas)
+  GET  importaciones | GET importaciones/:id                      (docentes.gestionar)
+  POST importaciones/planilla-mensual | importaciones/constancias
+  PATCH importaciones/:id/items/:itemId
+  POST importaciones/:id/aplicar | importaciones/:id/descartar
+  GET  documentos/il/:planilla(il1|il2)[/pdf]?anio=&mes=          (reportes.ver)
+  GET  documentos/planilla-mensual?anio=&mes=                     (reportes.ver)
+  GET  documentos/docentes/:id/planilla-personal?anio=            (el propio docente o docentes.ver)
+  POST documentos/docentes/:id/constancia                         (el propio docente o docentes.ver)
+  POST documentos/docentes/:id/informe-licencias                  (licencias.ver_todas)
+  GET  documentos/adjuntos-elevacion
+  POST documentos/solicitudes/:id/nota-elevacion                  (licencias.revisar)
+  GET  actas | POST actas/generar | POST actas/:id/envio | GET actas/:id/pdf  (asistencia.*)
+  También: SubirArchivos() en archivos/upload.ts y leerEntradaZip() en common/zip-seguro.ts.
+
+4.8 Frontend
+  - Nueva página Secretaría (/secretaria), con una entrada en el menú lateral. Sus pestañas se
+    muestran según los permisos del usuario:
+      · Trámites (tablero)
+      · IL-01 / IL-02 y planillas (vista previa con las observadas, PDF y Excel)
+      · Actas de inasistencia (generar, descargar y registrar el envío)
+      · Importación (subir archivos, cola de revisión, corregir, aplicar y descartar)
+      · Sedes, carreras y calendario
+  - Detalle de solicitud: etiquetas del trámite, campos del SR-01 en el dictamen, tarjeta de tramos
+    de largo tratamiento y nota de elevación.
+  - Legajo del docente: botón "Documentos" con la constancia, la planilla anual y el informe a RR.HH.
+  - Asistencia: botones Retiro y Paro.
+  - services/api.ts: descargar() acepta un cuerpo opcional para hacer descargas por POST.
+  - Contrato de rutas (arquitectura.spec.ts): se agregó la ruta "secretaria" con sus guards.
+
+4.9 Seed
+  - Datos del IES de demostración: CUOF, región, localidad, nivel y "Rector/a".
+  - Códigos 872/02 de demostración en los cargos.
+  - Sexo de los docentes.
+  - Dos sedes, tres carreras (PEP, PEI, PMAT) y el calendario escolar del año.
+  - Todos estos valores son ficticios y hay que reemplazarlos por los reales.
+
+
+5. PRUEBAS
+----------
+- Unitarias del backend: 19 suites y 432 tests pasan. Las nuevas son:
+    · secretaria.spec.ts: normalización y trámite.
+    · importacion.spec.ts: planilla y constancias.
+    · documentos.spec.ts: validación del IL, números en letras y plazo del acta.
+- E2E sobre una base nueva: "npm run test:e2e" ahora incluye test/secretaria.e2e.mjs (31 controles).
+  Las cuatro suites pasan, con 172 verificaciones en total.
+- Frontend: "npm run build" OK.
+- Revisión visual del PDF del IL-01, de la constancia y de la planilla mensual. De esa revisión salieron
+  dos ajustes: el título de una columna que se cortaba y la frase "al primer día".
+
+
+6. PENDIENTES Y DECISIONES ABIERTAS
+-----------------------------------
+- Resetear la base local (ver punto 3).
+- Calibrar los importadores con los archivos reales de Secretaría (no están disponibles localmente).
+- Fase 5 (carga del histórico): necesita esos mismos archivos reales.
+- Los documentos se generan en PDF y XLSX, no en DOCX.
+- Reemplazar los códigos de cargo 872/02, el CUOF y los demás datos de demostración por los reales.
+- Confirmar con Secretaría las preguntas abiertas del spec. Entre ellas:
+    · El plazo para presentar el justificativo antes del acta (hoy: 2 días hábiles).
+    · El formato exacto del número de disposición para RR.HH.
+- No se hicieron commits.
+
+
+7. ARCHIVOS CREADOS Y MODIFICADOS
+---------------------------------
+Backend — nuevos:
+  prisma/migrations/20261204120000_secretaria_ies/migration.sql
+  src/modules/secretaria/secretaria.module.ts, secretaria.controller.ts, secretaria.dto.ts
+  src/modules/secretaria/estructura.service.ts, actas.service.ts
+  src/modules/secretaria/normalizacion.ts, tramite.ts, secretaria.spec.ts
+  src/modules/secretaria/importacion/planilla-mensual.ts, analisis.ts, constancia.ts,
+      importacion.service.ts, importacion.spec.ts
+  src/modules/secretaria/documentos/il.ts, pdf.ts, documentos.service.ts, documentos.spec.ts
+  test/primer-ingreso.mjs, test/secretaria.e2e.mjs
+Backend — modificados:
+  prisma/schema.prisma, prisma/seed.ts, package.json (test:e2e), package-lock.json
+  src/app.module.ts, src/arquitectura.spec.ts, src/repositorio.spec.ts, src/common/zip-seguro.ts
+  src/modules/archivos/upload.ts
+  src/modules/nomenclador/reglas-base.ts
+  src/modules/docentes/docentes.dto.ts, docentes.service.ts
+  src/modules/cargos/cargos.dto.ts, cargos.service.ts, cargos.controller.ts
+  src/modules/instituciones/instituciones.controller.ts
+  src/modules/licencias/disposiciones.service.ts, solicitudes.dto.ts, solicitudes.service.ts,
+      circuito.service.ts, solicitudes.controller.ts, flujo.spec.ts
+  test/smoke.e2e.mjs, test/seguridad.e2e.mjs, test/ley647.e2e.mjs
+Frontend — nuevos:
+  src/pages/Secretaria.tsx
+Frontend — modificados:
+  src/routes/index.tsx, src/layouts/AppLayout.tsx, src/services/api.ts, src/types/index.ts,
+  src/utils/formato.ts, src/pages/Asistencia.tsx, src/pages/solicitudes/SolicitudDetalle.tsx,
+  src/pages/docentes/DocenteDetalle.tsx

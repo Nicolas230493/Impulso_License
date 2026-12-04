@@ -54,7 +54,7 @@ describe('verificación de documentos (hallazgo 14)', () => {
     const documentoLicencia = { findFirst: jest.fn().mockResolvedValue({ id: 'd1', verificado: false }), update: jest.fn() };
     const tx = { solicitudLicencia: sol, documentoLicencia };
     const prisma = { $transaction: (fn: (t: unknown) => unknown) => fn(tx) };
-    const svc = new SolicitudesService(prisma as never, { registrar: jest.fn() } as never, {} as never, {} as never, {} as never);
+    const svc = new SolicitudesService(prisma as never, { registrar: jest.fn() } as never, {} as never, {} as never, {} as never, {} as never);
     return { svc, documentoLicencia };
   };
   it('en BORRADOR → 409 y no escribe', async () => {
@@ -83,7 +83,7 @@ describe('edición condicionada (hallazgo 16)', () => {
       solicitudDesignacion: { deleteMany: jest.fn(), createMany: jest.fn() },
     };
     const prisma = { $transaction: (fn: (t: unknown) => unknown) => fn(tx) };
-    const svc = new SolicitudesService(prisma as never, { registrar: jest.fn() } as never, {} as never, {} as never, {} as never);
+    const svc = new SolicitudesService(prisma as never, { registrar: jest.fn() } as never, {} as never, {} as never, {} as never, {} as never);
     // Otra petición la presenta y la recibe mientras esta edición está en curso.
     tx.tipoLicencia.findFirst.mockImplementation(async () => { sol.fila.estado = 'EN_REVISION'; sol.fila.version = 2; return { formaComputo: 'DIAS_CORRIDOS' }; });
     await expect(svc.actualizar(actor({ docenteId: 'doc-1' }), 's1', { motivo: 'pisado' })).rejects.toBeInstanceOf(ConflictException);
@@ -94,7 +94,7 @@ describe('edición condicionada (hallazgo 16)', () => {
     const sol = almacen({ id: 's1', version: 0, estado: 'PENDIENTE', docenteId: 'doc-1', solicitanteId: 'u-doc', institucionId: 'inst', designaciones: [] });
     const archivos = { preparar: jest.fn().mockReturnValue({}), registrar: jest.fn(), persistir: jest.fn() };
     const prisma = { solicitudLicencia: sol, $transaction: (fn: (t: unknown) => unknown) => fn({ solicitudLicencia: sol }) };
-    const svc = new SolicitudesService(prisma as never, { registrar: jest.fn() } as never, archivos as never, {} as never, {} as never);
+    const svc = new SolicitudesService(prisma as never, { registrar: jest.fn() } as never, archivos as never, {} as never, {} as never, {} as never);
     await expect(svc.adjuntar(actor({ docenteId: 'doc-1' }), 's1', 'Certificado', {} as never)).rejects.toBeInstanceOf(ConflictException);
     expect(archivos.persistir).not.toHaveBeenCalled();
   });
@@ -120,7 +120,7 @@ describe('reemplazos atómicos (hallazgo 15)', () => {
 describe('aislamiento entre instituciones (hallazgos 21 y 23)', () => {
   it('circuitoDe busca el circuito dentro de la institución', async () => {
     const findFirst = jest.fn();
-    const svc = new SolicitudesService({} as never, {} as never, {} as never, {} as never, {} as never);
+    const svc = new SolicitudesService({} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
     await svc.circuitoDe({ circuitoAutorizacion: { findFirst } } as never, 'inst-A', 'circ-de-B');
     expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'circ-de-B', institucionId: 'inst-A' } }));
   });

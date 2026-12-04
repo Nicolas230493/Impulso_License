@@ -1,6 +1,9 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { IsArray, IsBoolean, IsDateString, IsEmail, IsEnum, IsIn, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
-import { EstadoLaboral } from '@prisma/client';
+import { EstadoLaboral, Sexo } from '@prisma/client';
+
+/** Las planillas traen el DNI con puntos o comas (`21.622.572.`): se guardan solo los dígitos. */
+const sinPuntos = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.replace(/[.,\s]/g, '') : value);
 import { EsCuil } from '../../common/validadores';
 import { PaginacionDto } from '../../common/paginacion.dto';
 
@@ -22,8 +25,10 @@ export class ContactoDto {
 
 export class CrearDocenteDto {
   @IsString() @MaxLength(20) legajo: string;
-  @Matches(/^\d{7,8}$/, { message: 'El DNI debe tener 7 u 8 dígitos sin puntos' }) dni: string;
-  @EsCuil() cuil: string;
+  @Transform(sinPuntos) @Matches(/^\d{7,8}$/, { message: 'El DNI debe tener 7 u 8 dígitos' }) dni: string;
+  @IsOptional() @EsCuil() cuil?: string;
+  @IsOptional() @IsEnum(Sexo) sexo?: Sexo;
+  @IsOptional() @IsString() @MaxLength(100) apellidoSoltera?: string;
   @IsString() @MaxLength(100) apellido: string;
   @IsString() @MaxLength(100) nombre: string;
   @IsOptional() @IsDateString() fechaNacimiento?: string;
@@ -38,8 +43,10 @@ export class CrearDocenteDto {
 
 export class ActualizarDocenteDto {
   @IsOptional() @IsString() @MaxLength(20) legajo?: string;
-  @IsOptional() @Matches(/^\d{7,8}$/, { message: 'El DNI debe tener 7 u 8 dígitos sin puntos' }) dni?: string;
+  @IsOptional() @Transform(sinPuntos) @Matches(/^\d{7,8}$/, { message: 'El DNI debe tener 7 u 8 dígitos' }) dni?: string;
   @IsOptional() @EsCuil() cuil?: string;
+  @IsOptional() @IsEnum(Sexo) sexo?: Sexo;
+  @IsOptional() @IsString() @MaxLength(100) apellidoSoltera?: string;
   @IsOptional() @IsString() @MaxLength(100) apellido?: string;
   @IsOptional() @IsString() @MaxLength(100) nombre?: string;
   @IsOptional() @IsDateString() fechaNacimiento?: string;

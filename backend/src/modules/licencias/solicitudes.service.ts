@@ -18,6 +18,10 @@ import { diasConHorario, noLaborables } from '../nomenclador/calendario.service'
 import { fechaFinPorDias } from '../nomenclador/calculo';
 import { accesoCompleto } from '../../common/sensitive/sensitive-data.policy';
 import { resolverVariantes } from './variantes';
+import { DisposicionesService } from './disposiciones.service';
+import { etiquetasTramite } from '../secretaria/tramite';
+import { claveDesdeHex, descifrarTexto } from '../../common/cifrado';
+import { entorno } from '../../config/entorno';
 
 type Tx = Prisma.TransactionClient;
 
@@ -35,7 +39,12 @@ const INCLUDE_DETALLE = {
     },
   },
   motivoNomenclador: { select: { id: true, codigo: true, nombre: true, agrupacion: true, planillaIL: true } },
-  instrumentos: { orderBy: { createdAt: 'asc' as const }, select: { id: true, tipo: true, numero: true, fecha: true, emisor: true, favorable: true, archivoId: true, observaciones: true } },
+  instrumentos: { orderBy: { createdAt: 'asc' as const }, select: { id: true, tipo: true, numero: true, serie: true, correlativo: true, anio: true, fecha: true, emisor: true, favorable: true, archivoId: true, observaciones: true } },
+  // SR-01 sin los datos del familiar (cifrados): se descifran aparte solo para quien accede a datos sensibles.
+  reconocimientos: {
+    orderBy: { createdAt: 'asc' as const },
+    select: { id: true, instrumentoId: true, numeroSR01: true, fechaSolicitud: true, fechaReconocimiento: true, tipoLicencia: true, desde: true, hasta: true, diasCorridos: true, auditor: true, familiarCifrado: true },
+  },
   padre: { select: { id: true, numero: true, estado: true } },
   derivadas: { select: { id: true, numero: true, estado: true, fechaDesde: true, fechaHasta: true } },
   documentos: { include: { archivo: { select: { id: true, nombreOriginal: true, mimeType: true, tamanio: true, confidencial: true } } }, orderBy: { createdAt: 'asc' as const } },
@@ -83,7 +92,17 @@ export class SolicitudesService {
     private archivos: ArchivosService,
     private notificaciones: NotificacionesService,
     private reglas: ReglasLicenciaService,
+    private disposiciones: DisposicionesService,
   ) {}
+
+  /** Regla vigente de la primera variante de la solicitud (documentación y dictamen), para los estados del trámite. */
+  async reglaDeSolicitud(db: Tx | PrismaService, s: { fechaDesde: Date; designaciones: { varianteId: string | null }[] }) {
+    const varianteId = s.designaciones.find((d) => d.varianteId)?.varianteId;
+    return varianteId ? (await reglaVigente(db, varianteId, s.fechaDesde))?.regla ?? null : null;
+  }
+
+  /** Clave de CLAVE_CIFRADO (datos del familiar del SR-01). Null si no está configurada. */
+  get clave() { return claveDesdeHex(entorno().CLAVE_CIFRADO); }
 
   // ───────────── Consultas ─────────────
   // Las respuestas pasan por SensitiveDataPolicy (el controlador está marcado con @ExponeEntidad('solicitud')).
@@ -146,8 +165,13 @@ export class SolicitudesService {
     if (s.motivoId && ESTADOS_EN_TRAMITE.includes(s.estado) && (accesoCompleto(a, s.docenteId) || !s.tipoLicencia.sensible)) {
       evaluacion = await this.evaluarExistente(this.prisma, a, s).catch(() => null);
     }
+    const verFamiliar = accesoCompleto(a, s.docenteId) && !!this.clave;
     return {
       ...s,
+      reconocimientos: s.reconocimientos.map(({ familiarCifrado, ...r }) => ({
+        ...r, familiar: familiarCifrado && verFamiliar ? JSON.parse(descifrarTexto(familiarCifrado, this.clave!)) : familiarCifrado ? 'reservado' : null,
+      })),
+      etiquetas: etiquetasTramite(s, { regla: await this.reglaDeSolicitud(this.prisma, s) }),
       designaciones: s.designaciones.map((d) => d.designacion),
       variantes: s.designaciones.filter((d) => d.variante).map((d) => ({ designacionId: d.designacionId, revista: d.revista, ...d.variante! })),
       circuito,
@@ -332,7 +356,7 @@ export class SolicitudesService {
           fechaDesde: desde, fechaHasta: hasta, diasComputados: plan.evaluacion.diasPedidos, motivo: dto.motivo, solicitanteId: a.usuarioId,
           pctHaberes: plan.pctHaberes, tramosHaberes: jsonTramos(plan.tramosHaberes), reservada: plan.evaluacion.regla.reservada,
           fechaEvento: dto.fechaEvento ? parseFecha(dto.fechaEvento) : null, ampliaciones: dto.ampliaciones ?? [],
-          canalIngreso, avisoEn: dto.avisoEn ? new Date(dto.avisoEn) : null,
+          canalIngreso, avisoEn: dto.avisoEn ? new Date(dto.avisoEn) : null, continua: dto.continua ?? false,
         };
         designaciones = plan.asignadas.map((x) => ({ designacionId: x.designacionId, varianteId: x.varianteId, revista: x.revista as SituacionRevista }));
       } else {
@@ -694,6 +718,9 @@ export class SolicitudesService {
       const anticipada = fecha <= s.fechaHasta;
       const r = await this.cambiarEstado(tx, a, s, 'FINALIZADA',
         `Reincorporación registrada el ${formatoISO(fecha)}${anticipada ? ' (anticipada)' : ''}${dto.observaciones ? `. ${dto.observaciones}` : ''}`);
+      // En licencias de salud, la reincorporación es el alta médica: se registra en el libro sin número.
+      const motivo = s.motivoId ? await tx.motivoLicencia.findUnique({ where: { id: s.motivoId }, select: { agrupacion: true } }) : null;
+      if (motivo?.agrupacion === 1) await this.disposiciones.registrarActo(tx, a, id, 'ALTA_MEDICA', fecha, dto.observaciones);
       // Los reemplazos vinculados finalizan el día anterior a la reincorporación.
       const ultimoDia = sumarDias(fecha, -1);
       const reemplazos = await tx.reemplazo.findMany({ where: { solicitudId: id, estado: { in: ['PROPUESTO', 'ACTIVO'] } } });

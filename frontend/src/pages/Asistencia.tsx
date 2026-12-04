@@ -78,14 +78,14 @@ export default function Asistencia() {
                           {(Object.keys(ASISTENCIA) as EstadoAsistencia[]).map((e) => (
                             <button key={e} type="button" role="radio" aria-checked={v.estado === e} disabled={!registra}
                               onClick={() => set(f, { estado: e, justificada: e === 'LICENCIA' ? true : v.justificada })}
-                              className={`rounded-md px-2 py-1 text-xs font-medium ring-1 ${v.estado === e ? { PRESENTE: 'bg-emerald-600 text-white ring-emerald-600', AUSENTE: 'bg-red-600 text-white ring-red-600', TARDANZA: 'bg-amber-500 text-white ring-amber-500', LICENCIA: 'bg-orange-500 text-white ring-orange-500' }[e] : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50'}`}>
+                              className={`rounded-md px-2 py-1 text-xs font-medium ring-1 ${v.estado === e ? { PRESENTE: 'bg-emerald-600 text-white ring-emerald-600', AUSENTE: 'bg-red-600 text-white ring-red-600', TARDANZA: 'bg-amber-500 text-white ring-amber-500', RETIRO: 'bg-yellow-600 text-white ring-yellow-600', PARO: 'bg-slate-700 text-white ring-slate-700', LICENCIA: 'bg-orange-500 text-white ring-orange-500' }[e] : 'bg-white text-slate-600 ring-slate-300 hover:bg-slate-50'}`}>
                               {ASISTENCIA[e]}
                             </button>
                           ))}
                         </div>
                       </td>
                       <td className="px-4 py-2.5">
-                        {(v.estado === 'AUSENTE' || v.estado === 'TARDANZA') && (
+                        {(v.estado === 'AUSENTE' || v.estado === 'TARDANZA' || v.estado === 'RETIRO') && (
                           <div className="flex items-center gap-2">
                             <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={v.justificada} disabled={!registra} onChange={(e) => set(f, { justificada: e.target.checked })} /> Justificada</label>
                             {v.estado === 'AUSENTE' && (

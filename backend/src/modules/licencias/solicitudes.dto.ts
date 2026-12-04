@@ -36,6 +36,8 @@ export class CrearSolicitudDto extends DatosNomencladorDto {
   @IsDateString() fechaDesde: string;
   @IsDateString() fechaHasta: string;
   @IsOptional() @IsString() @MaxLength(3000) motivo?: string;
+  /** Licencia abierta ("continua" en lugar de la fecha hasta, p. ej. trámite jubilatorio): fechaHasta es provisoria. */
+  @IsOptional() @IsBoolean() continua?: boolean;
 }
 
 /** Novedad de RR.HH. (sanciones, movimientos provisorios): entra con su instrumento legal, sin circuito. */
@@ -67,6 +69,24 @@ export class InstrumentoDto extends VersionDto {
   // En multipart llega como texto: "false" debe ser false (con @Type(() => Boolean) sería true).
   @IsOptional() @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value)) @IsBoolean() favorable?: boolean;
   @IsOptional() @IsString() @MaxLength(2000) observaciones?: string;
+
+  // ── Formulario SR-01 de Reconocimientos Médicos (solo dictámenes; el número es el del SR-01) ──
+  @IsOptional() @IsDateString() fechaSolicitud?: string;
+  /** Período que otorga Reconocimientos Médicos (el "Desde/Hasta" del IL-01). */
+  @IsOptional() @IsDateString() desde?: string;
+  @IsOptional() @IsDateString() hasta?: string;
+  @IsOptional() @IsString() @MaxLength(150) tipoLicenciaRM?: string;
+  @IsOptional() @IsString() @MaxLength(150) auditor?: string;
+  /** Familiar enfermo (atención de familiar): dato sensible, se guarda cifrado. */
+  @IsOptional() @IsString() @MaxLength(150) familiarNombre?: string;
+  @IsOptional() @IsString() @MaxLength(60) familiarParentesco?: string;
+  @IsOptional() @IsString() @MaxLength(200) familiarInternacion?: string;
+}
+
+/** Nuevo tramo de un largo tratamiento: continúa al día siguiente del anterior, con su SR-01 y su disposición. */
+export class TramoDto extends VersionDto {
+  /** Fin del tramo; por defecto, 30 días corridos. */
+  @IsOptional() @IsDateString() fechaHasta?: string;
 }
 
 export class InterrupcionDto extends VersionDto {

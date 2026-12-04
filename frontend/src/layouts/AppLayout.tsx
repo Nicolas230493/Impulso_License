@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Bell, BookOpen, CalendarDays, ClipboardCheck, FileBarChart, FileText, GraduationCap, Inbox, LayoutDashboard, LogOut,
+  Bell, BookOpen, Building2, CalendarDays, ClipboardCheck, FileBarChart, FileText, GraduationCap, Inbox, LayoutDashboard, LogOut,
   Menu, Repeat, ScrollText, Settings2, ShieldCheck, UserCircle, Users, X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -27,6 +27,7 @@ const SECCIONES: { titulo?: string; items: Item[] }[] = [
       { a: '/docentes', texto: 'Personal docente', icono: Users, permisos: [P.DOCENTES_VER] },
       { a: '/reemplazos', texto: 'Reemplazos', icono: Repeat, permisos: [P.REEMPLAZOS_VER, P.REEMPLAZOS_GESTIONAR] },
       { a: '/asistencia', texto: 'Asistencia', icono: ClipboardCheck, permisos: [P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR] },
+      { a: '/secretaria', texto: 'Secretaría', icono: Building2, permisos: [P.LICENCIAS_REVISAR, P.LICENCIAS_VER_TODAS, P.REPORTES_VER, P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR, P.DOCENTES_GESTIONAR, P.CARGOS_GESTIONAR] },
       { a: '/informes', texto: 'Informes', icono: FileBarChart, permisos: [P.REPORTES_VER] },
     ],
   },

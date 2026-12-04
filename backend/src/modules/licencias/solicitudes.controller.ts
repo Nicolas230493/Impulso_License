@@ -3,7 +3,7 @@ import { Response } from 'express';
 import { SolicitudesService } from './solicitudes.service';
 import {
   ActualizarSolicitudDto, ComentarioDto, CrearSolicitudDto, DocumentoLicenciaDto, ExcepcionDto, FiltroSolicitudesDto, InstrumentoDto, InterrupcionDto,
-  NovedadRrhhDto, ReencuadreDto, ReincorporacionDto, VersionDto,
+  NovedadRrhhDto, ReencuadreDto, ReincorporacionDto, TramoDto, VersionDto,
 } from './solicitudes.dto';
 import { CircuitoService } from './circuito.service';
 import { DisposicionesService } from './disposiciones.service';
@@ -82,6 +82,16 @@ export class SolicitudesController {
   @Post(':id/reencuadrar') @HttpCode(200)
   @RequierePermisos(P.LICENCIAS_REVISAR)
   reencuadrar(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReencuadreDto) { return this.circuito.reencuadrar(a, id, dto); }
+
+  /** Largo tratamiento: tramos con su acumulado y el tramo de haberes vigente. */
+  @Get(':id/tramos')
+  @RequierePermisos(P.LICENCIAS_VER_TODAS, P.LICENCIAS_REVISAR)
+  tramos(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.circuito.tramos(a, id); }
+
+  /** Agrega el tramo siguiente (30 días por defecto), con su propio SR-01 y su disposición. */
+  @Post(':id/tramos')
+  @RequierePermisos(P.LICENCIAS_REVISAR, P.LICENCIAS_CARGAR)
+  agregarTramo(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: TramoDto) { return this.circuito.agregarTramo(a, id, dto); }
 
   /** PDF de la disposición (se genera a pedido; con datos sensibles, solo el titular y datos_sensibles.ver). */
   @Get(':id/disposicion.pdf')

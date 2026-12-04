@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { IsDateString, IsEmail, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsDateString, IsEmail, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { Actor, ActorActual } from '../../common/actor';
@@ -15,6 +15,16 @@ class ActualizarInstitucionDto {
   @IsOptional() @IsString() domicilio?: string;
   @IsOptional() @IsString() telefono?: string;
   @IsOptional() @IsEmail() email?: string;
+  /** Código de Oficina / Anexo (CUOF): numeración de disposiciones para RR.HH. e informes IL. */
+  @IsOptional() @Matches(/^\d{1,6}$/, { message: 'El CUOF es numérico' }) cuof?: string;
+  @IsOptional() @IsString() @MaxLength(20) region?: string;
+  @IsOptional() @IsString() @MaxLength(100) localidad?: string;
+  @IsOptional() @IsString() @MaxLength(50) nivel?: string;
+  /** Título de la autoridad que el nomenclador llama "Director" (en un IES: "Rector/a"). */
+  @IsOptional() @IsString() @MaxLength(50) tituloAutoridad?: string;
+  @IsOptional() @IsString() @MaxLength(150) nombreAutoridad?: string;
+  @IsOptional() @IsString() @MaxLength(50) tituloVice?: string;
+  @IsOptional() @IsString() @MaxLength(150) nombreVice?: string;
 }
 
 class FeriadoDto {

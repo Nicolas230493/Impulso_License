@@ -23,7 +23,10 @@ describe('configuración del repositorio', () => {
     for (const f of ['backend/package.json', 'frontend/package.json']) expect(JSON.parse(leer(f)).allowScripts).toBeUndefined();
     expect(leer('README.md')).not.toMatch(/install-scripts approve/);
     const ci = leer('.github/workflows/ci.yml');
-    expect(ci.match(/run: npm ci --ignore-scripts/g)?.length).toBe(2);
+    // Todo `npm ci` del CI (en cualquier job) va con --ignore-scripts.
+    const instalaciones = ci.match(/run: npm ci\b.*/g) ?? [];
+    expect(instalaciones.length).toBeGreaterThan(0);
+    for (const linea of instalaciones) expect(linea).toMatch(/--ignore-scripts/);
     expect(ci).toMatch(/npm audit --audit-level=high/);
   });
 

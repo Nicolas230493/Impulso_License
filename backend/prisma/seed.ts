@@ -93,7 +93,9 @@ async function main() {
 
   // 2. Institución
   const inst = await prisma.institucion.create({
-    data: { nombre: 'Instituto Educativo Demo', codigo: 'DEMO', cue: '000000-DEMO', tipoGestion: 'PUBLICA', jurisdiccion: 'Provincia del Chaco', email: 'secretaria@demo.edu.ar' },
+    data: { nombre: 'Instituto Educativo Demo', codigo: 'DEMO', cue: '000000-DEMO', tipoGestion: 'PUBLICA', jurisdiccion: 'Provincia del Chaco', email: 'secretaria@demo.edu.ar',
+      // Datos que piden los formularios oficiales (IL-01/IL-02, planilla mensual, constancias). Ficticios.
+      cuof: '0000', region: 'Demo', localidad: 'Resistencia', nivel: 'Superior', tituloAutoridad: 'Rector/a' },
   });
 
   // 3. Roles
@@ -182,11 +184,12 @@ async function main() {
   const cargos = Object.fromEntries(
     await Promise.all(
       [
-        ['PROF-HC', 'Profesor/a (horas cátedra)', 'HORAS_CATEDRA'],
-        ['MG', 'Maestro/a de grado', 'CARGO'],
-        ['PRECEPTOR', 'Preceptor/a', 'CARGO'],
-        ['SECRET', 'Secretario/a', 'CARGO'],
-      ].map(async ([codigo, nombre, tipo]) => [codigo, (await prisma.cargo.create({ data: { institucionId: inst.id, codigo, nombre, tipo: tipo as 'CARGO' } })).id]),
+        // Último campo: código de la Res. 872/02 que exige el IL-01/IL-02 (valores de demostración).
+        ['PROF-HC', 'Profesor/a (horas cátedra)', 'HORAS_CATEDRA', '166'],
+        ['MG', 'Maestro/a de grado', 'CARGO', '101'],
+        ['PRECEPTOR', 'Preceptor/a', 'CARGO', '140'],
+        ['SECRET', 'Secretario/a', 'CARGO', '120'],
+      ].map(async ([codigo, nombre, tipo, codigoOficial]) => [codigo, (await prisma.cargo.create({ data: { institucionId: inst.id, codigo, nombre, tipo: tipo as 'CARGO', codigoOficial } })).id]),
     ),
   );
   const espacios = Object.fromEntries(
@@ -196,6 +199,15 @@ async function main() {
       ]),
     ),
   );
+  // Sedes, carreras (siglas de la planilla mensual) y calendario escolar del IES.
+  const sede = await prisma.sede.create({ data: { institucionId: inst.id, nombre: 'Sede central', localidad: 'Resistencia', principal: true } });
+  await prisma.sede.create({ data: { institucionId: inst.id, nombre: 'Anexo Demo', localidad: 'Fontana' } });
+  for (const [sigla, nombre] of [['PEP', 'Profesorado de Educación Primaria'], ['PEI', 'Profesorado de Educación Inicial'], ['PMAT', 'Profesorado de Educación Secundaria en Matemática']])
+    await prisma.carrera.create({ data: { institucionId: inst.id, sigla, nombre, sedeId: sede.id } });
+  await prisma.calendarioEscolar.createMany({
+    data: [[2, 10], [3, 21], [4, 20], [5, 20], [6, 19], [7, 10], [8, 20], [9, 21], [10, 21], [11, 19], [12, 12]]
+      .map(([mes, diasClase]) => ({ institucionId: inst.id, anio: ciclo, mes, diasClase, diasOtrasObligaciones: 2 })),
+  });
   const cursos: Record<string, string> = {};
   for (const [anio, division] of [[1, 'A'], [1, 'B'], [2, 'A'], [3, 'A']] as const) {
     const c = await prisma.curso.create({ data: { institucionId: inst.id, anio, division, turno: 'MANANA', cicloLectivo: ciclo, nombre: `${anio}° ${division}` } });
@@ -214,7 +226,7 @@ async function main() {
   for (const x of docentesData) {
     const doc = await prisma.docente.create({
       data: {
-        institucionId: inst.id, legajo: x.legajo, dni: x.dni, cuil: cuil(x.sexo, x.dni), apellido: x.apellido, nombre: x.nombre,
+        institucionId: inst.id, legajo: x.legajo, dni: x.dni, cuil: cuil(x.sexo, x.dni), sexo: x.sexo === '27' ? 'F' : 'M', apellido: x.apellido, nombre: x.nombre,
         fechaIngreso: d(x.ingreso), email: `${x.nombre.toLowerCase()}.${x.apellido.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')}@demo.edu.ar`,
         domicilios: { create: { calle: 'Av. Siempre Viva', numero: String(100 + docentesData.indexOf(x)), localidad: 'Resistencia', provincia: 'Chaco', codigoPostal: '3500' } },
       },

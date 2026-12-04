@@ -7,7 +7,7 @@ export type SituacionRevista = 'TITULAR' | 'INTERINO' | 'TRANSITORIO' | 'SUPLENT
 export type CanalIngreso = 'SISTEMA' | 'MAIL' | 'CUADERNO' | 'WHATSAPP' | 'ORAL';
 export type CategoriaLicencia = 'SALUD' | 'FAMILIAR' | 'ESTUDIO' | 'GREMIAL' | 'ADMINISTRATIVA' | 'MATERNIDAD' | 'OTRA';
 export type EstadoReemplazo = 'PROPUESTO' | 'ACTIVO' | 'FINALIZADO' | 'ANULADO';
-export type EstadoAsistencia = 'PRESENTE' | 'AUSENTE' | 'TARDANZA' | 'LICENCIA';
+export type EstadoAsistencia = 'PRESENTE' | 'AUSENTE' | 'TARDANZA' | 'RETIRO' | 'PARO' | 'LICENCIA';
 
 export interface Paginado<T> { items: T[]; total: number; pagina: number; porPagina: number }
 
@@ -103,13 +103,16 @@ export interface SolicitudDetalle extends SolicitudResumen {
   motivoId: string | null;
   motivoNomenclador: { id: string; codigo: string; nombre: string; agrupacion: number; planillaIL: string } | null;
   variantes: { designacionId: string; revista: SituacionRevista | null; id: string; codigo: string; encuadreLegal: string | null; denominacion: string | null; pctHaberes: number | null }[];
-  instrumentos: { id: string; tipo: 'DISPOSICION' | 'RESOLUCION' | 'DICTAMEN'; numero: string; fecha: string; emisor: string; favorable: boolean | null; archivoId: string | null; observaciones: string | null }[];
+  instrumentos: { id: string; tipo: 'DISPOSICION' | 'RESOLUCION' | 'DICTAMEN' | 'ACTO'; numero: string; fecha: string; emisor: string; favorable: boolean | null; archivoId: string | null; observaciones: string | null }[];
   evaluacion: Evaluacion | null;
   canalIngreso: CanalIngreso; avisoEn: string | null; fechaEvento: string | null; ampliaciones: string[];
   pctHaberes: number | null; tramosHaberes: { dias: number; pct: number }[] | null; origen: 'SOLICITUD' | 'AUTOMATICA' | 'NOVEDAD_RRHH';
   reservada: boolean; dictamenVencido: boolean; excepcionMotivo: string | null; excepcionInstrumento: string | null;
   padre: { id: string; numero: string; estado: EstadoSolicitud } | null;
   derivadas: { id: string; numero: string; estado: EstadoSolicitud; fechaDesde: string; fechaHasta: string }[];
+  // Secretaría
+  continua?: boolean; tramo?: number | null;
+  etiquetas?: { codigo: 'FALTA_RM' | 'DOCUMENTACION_INCOMPLETA' | 'FUERA_DE_TERMINO' | 'RESERVADO' | 'CONTINUA'; texto: string; detalle?: string }[];
 }
 
 // ───────── Nomenclador ─────────

@@ -20,6 +20,7 @@ const ReemplazosLista = lazy(() => import('@/pages/reemplazos/ReemplazosLista'))
 const ReemplazoForm = lazy(() => import('@/pages/reemplazos/ReemplazoForm'));
 const Asistencia = lazy(() => import('@/pages/Asistencia'));
 const Informes = lazy(() => import('@/pages/Informes'));
+const Secretaria = lazy(() => import('@/pages/Secretaria'));
 const Notificaciones = lazy(() => import('@/pages/Notificaciones'));
 const Perfil = lazy(() => import('@/pages/Perfil'));
 const Catalogo = lazy(() => import('@/pages/admin/Catalogo'));
@@ -72,6 +73,7 @@ export const router = createBrowserRouter([
           { path: 'reemplazos', element: s(<Con permisos={[P.REEMPLAZOS_VER, P.REEMPLAZOS_GESTIONAR]}><ReemplazosLista /></Con>) },
           { path: 'reemplazos/nuevo', element: s(<Con permisos={[P.REEMPLAZOS_GESTIONAR]}><ReemplazoForm /></Con>) },
           { path: 'asistencia', element: s(<Con permisos={[P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR]}><Asistencia /></Con>) },
+          { path: 'secretaria', element: s(<Con permisos={[P.LICENCIAS_REVISAR, P.LICENCIAS_VER_TODAS, P.REPORTES_VER, P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR, P.DOCENTES_GESTIONAR, P.CARGOS_GESTIONAR]}><Secretaria /></Con>) },
           { path: 'informes', element: s(<Con permisos={[P.REPORTES_VER]}><Informes /></Con>) },
           { path: 'config/catalogo', element: s(<Con permisos={[P.CATALOGO_GESTIONAR, P.CIRCUITOS_GESTIONAR]}><Catalogo /></Con>) },
           { path: 'config/nomenclador', element: s(<Con permisos={[P.NOMENCLADOR_GESTIONAR, P.CATALOGO_GESTIONAR]}><NomencladorAdmin /></Con>) },

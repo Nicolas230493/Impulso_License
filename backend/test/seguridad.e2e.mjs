@@ -7,6 +7,7 @@ import ExcelJS from 'exceljs';
 
 // Lee backend/.env (SEED_ADMIN_PASSWORD, API_URL) sin pisar variables ya definidas: el mismo comando sirve en
 // Linux y en Windows, sin anteponer VARIABLE=valor. Requiere Node 20.12+ (en versiones anteriores, definirlas a mano).
+import { loginCompleto } from './primer-ingreso.mjs';
 try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* sin .env o Node sin loadEnvFile */ }
 const API = process.env.API_URL ?? 'http://127.0.0.1:3000/api';
 const PASSWORD = process.env.SEED_ADMIN_PASSWORD;
@@ -24,8 +25,7 @@ async function req(token, method, path, body, { form = false, ip = ipAzar(), hea
   return { status: r.status, data: ct.includes('json') ? await r.json() : await r.arrayBuffer(), headers: r.headers };
 }
 async function login(email, password = PASSWORD) {
-  const r = await req(null, 'POST', '/auth/login', { email, password });
-  if (r.status !== 200) throw new Error(`login ${email}: ${r.status} ${JSON.stringify(r.data)}`);
+  const r = await loginCompleto(req, email, password);
   return { token: r.data.accessToken, usuario: r.data.usuario };
 }
 const iso = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };

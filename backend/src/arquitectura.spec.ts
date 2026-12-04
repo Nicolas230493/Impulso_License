@@ -19,6 +19,7 @@ import { ReemplazosController } from './modules/reemplazos/reemplazos.controller
 import { ReportesController } from './modules/reportes/reportes.controller';
 import { UsuariosController } from './modules/usuarios/usuarios.controller';
 import { NomencladorController } from './modules/nomenclador/nomenclador.controller';
+import { SecretariaController } from './modules/secretaria/secretaria.controller';
 
 process.env.JWT_ACCESS_SECRET ??= 'f3a9c1e7b2d84f6a0c5e9d17b4f8a63c5e0d2b9f7a1c4e8d';
 process.env.DATABASE_URL ??= 'postgresql://x';
@@ -75,6 +76,7 @@ const CONTRATO: Record<string, [Ctrl, string][]> = {
   reemplazos: [[ReemplazosController, 'listar']],
   'reemplazos/nuevo': [[ReemplazosController, 'crear']],
   asistencia: [[AsistenciasController, 'planilla'], [AsistenciasController, 'registrar']],
+  secretaria: [[SecretariaController, 'tablero'], [SecretariaController, 'il'], [SecretariaController, 'listarActas'], [SecretariaController, 'importaciones'], [SecretariaController, 'crearSede']],
   informes: [[ReportesController, 'informes'], [ReportesController, 'informe']],
   'config/catalogo': [[CatalogoController, 'crearTipo'], [CatalogoController, 'editarTipo'], [AutorizacionesController, 'circuitos']],
   'config/estructura': [[CargosController, 'crearCargo'], [CargosController, 'editarCargo']],

@@ -9,6 +9,7 @@ import { hoy, parseFecha } from '../../common/fechas';
 import { normalizarCuil } from '../../common/validadores';
 import { paginar, resultadoPaginado } from '../../common/paginacion.dto';
 import { redact } from '../../common/sensitive/sensitive-data.policy';
+import { avisoHoras } from '../cargos/cargos.service';
 import { ActualizarDocenteDto, CrearDocenteDto, DocumentoPersonalDto, FiltroDocentesDto } from './docentes.dto';
 
 const ESTADOS_EN_CURSO = ['AUTORIZADA'] as const;
@@ -60,17 +61,23 @@ export class DocentesService {
         documentos: { include: { archivo: { select: { id: true, nombreOriginal: true, mimeType: true, tamanio: true, confidencial: true, createdAt: true } } } },
         designaciones: {
           orderBy: [{ activa: 'desc' }, { fechaDesde: 'desc' }],
-          include: { cargo: true, curso: true, espacio: true, horarios: { orderBy: [{ diaSemana: 'asc' }, { horaDesde: 'asc' }] } },
+          include: {
+            cargo: true, curso: true, espacio: { include: { carrera: { select: { id: true, sigla: true, nombre: true } } } }, sede: true,
+            periodos: { orderBy: { alta: 'asc' } }, horarios: { orderBy: [{ diaSemana: 'asc' }, { horaDesde: 'asc' }] },
+          },
         },
         usuario: { select: { id: true, email: true, activo: true } },
       },
     });
     if (!d) throw new NotFoundException('Docente no encontrado');
     const puedeSensibles = tienePermiso(actor, P.DATOS_SENSIBLES_VER) || actor.docenteId === id;
+    const horasCatedra = d.designaciones.filter((x) => x.activa).reduce((t, x) => t + (x.horasCatedra ?? 0), 0);
     return {
       ...d,
       documentos: d.documentos.filter((doc) => !doc.archivo.confidencial || puedeSensibles),
       domicilio: d.domicilios[0] ?? null,
+      horasCatedraActivas: horasCatedra,
+      avisos: avisoHoras(horasCatedra),
     };
   }
 

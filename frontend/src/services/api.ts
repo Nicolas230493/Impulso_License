@@ -54,8 +54,8 @@ export const esConflicto = (e: unknown) => (e as AxiosError)?.response?.status =
  * Descarga un recurso protegido (archivo o informe) con el token actual.
  * Siempre como descarga (hallazgo 30): nunca se abre un `blob:` en una pestaña, porque heredaría el origen de la app.
  */
-export async function descargar(url: string, nombre?: string) {
-  const r = await api.get(url, { responseType: 'blob' });
+export async function descargar(url: string, nombre?: string, cuerpo?: object) {
+  const r = cuerpo ? await api.post(url, cuerpo, { responseType: 'blob' }) : await api.get(url, { responseType: 'blob' });
   const href = URL.createObjectURL(r.data);
   const a = document.createElement('a');
   a.href = href;

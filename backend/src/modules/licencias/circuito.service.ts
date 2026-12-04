@@ -13,7 +13,9 @@ import { cuentaDia } from '../nomenclador/calculo';
 import { diasConHorario, noLaborables } from '../nomenclador/calendario.service';
 import { DisposicionesService } from './disposiciones.service';
 import { escribirCondicionado, exigirVersion, SolicitudesService } from './solicitudes.service';
-import { InstrumentoDto, InterrupcionDto, NovedadRrhhDto, ReencuadreDto } from './solicitudes.dto';
+import { InstrumentoDto, InterrupcionDto, NovedadRrhhDto, ReencuadreDto, TramoDto } from './solicitudes.dto';
+import { cifrarTexto } from '../../common/cifrado';
+import { resumenTramos } from '../secretaria/tramite';
 
 type Tx = Prisma.TransactionClient;
 type SolicitudConDesignaciones = SolicitudLicencia & { designaciones: { designacionId: string; varianteId: string | null }[] };
@@ -117,6 +119,7 @@ export class CircuitoService {
           favorable, observaciones: dto.observaciones, archivoId: archivo?.id, registradoPorId: a.usuarioId,
         },
       });
+      if (dto.tipo === 'DICTAMEN') await this.registrarSR01(tx, a, s, inst.id, dto);
       await this.auditoria.registrar(a, `REGISTRAR_${dto.tipo}`, 'solicitud', s.id, null, { instrumento: inst.id, numero: dto.numero, favorable }, tx);
       const etiqueta = dto.tipo === 'DICTAMEN' ? `Dictamen de Reconocimientos Médicos N.º ${dto.numero}` : `Resolución N.º ${dto.numero} (${dto.emisor})`;
       let nueva: SolicitudLicencia | null = null;
@@ -145,6 +148,84 @@ export class CircuitoService {
     }
     await this.reglas.recalcularSaldos(a, resultado.docenteId, new Date(), this.prisma, false).catch(() => undefined);
     return resultado.instrumento;
+  }
+
+  /**
+   * Formulario SR-01: el número del dictamen es el del SR-01 (el "R.M." del libro). El período que otorga
+   * Reconocimientos Médicos se guarda aparte del que otorga la escuela (los dos van en el IL-01).
+   */
+  private async registrarSR01(tx: Tx, a: Actor, s: SolicitudLicencia, instrumentoId: string, dto: InstrumentoDto) {
+    const desde = dto.desde ? parseFecha(dto.desde) : s.fechaDesde;
+    const hasta = dto.hasta ? parseFecha(dto.hasta) : s.fechaHasta;
+    if (hasta < desde) throw new BadRequestException('En el SR-01, la fecha hasta no puede ser anterior a la fecha desde');
+    const familiar = dto.familiarNombre || dto.familiarParentesco || dto.familiarInternacion
+      ? { nombre: dto.familiarNombre ?? null, parentesco: dto.familiarParentesco ?? null, internacion: dto.familiarInternacion ?? null } : null;
+    if (familiar && !this.solicitudes.clave) throw new BadRequestException('Los datos del familiar requieren CLAVE_CIFRADO en la configuración del servidor');
+    const repetido = await tx.reconocimientoMedico.findFirst({ where: { institucionId: a.institucionId, numeroSR01: dto.numero } });
+    if (repetido) throw new ConflictException(`El SR-01 N.º ${dto.numero} ya está registrado en otra licencia`);
+    await tx.reconocimientoMedico.create({
+      data: {
+        institucionId: a.institucionId, solicitudId: s.id, instrumentoId, numeroSR01: dto.numero, fechaReconocimiento: parseFecha(dto.fecha),
+        fechaSolicitud: dto.fechaSolicitud ? parseFecha(dto.fechaSolicitud) : null, tipoLicencia: dto.tipoLicenciaRM, auditor: dto.auditor,
+        desde, hasta, diasCorridos: diasCorridos(desde, hasta),
+        familiarCifrado: familiar ? cifrarTexto(JSON.stringify(familiar), this.solicitudes.clave!) : null,
+      },
+    });
+  }
+
+  /**
+   * Largo tratamiento en tramos (de unos 30 días): cada tramo es una solicitud enlazada a la licencia madre, con su
+   * propio SR-01 y su disposición. Nace como borrador al día siguiente del tramo anterior.
+   */
+  async agregarTramo(a: Actor, id: string, dto: TramoDto) {
+    return this.prisma.$transaction(async (tx) => {
+      const s = await tx.solicitudLicencia.findFirst({ where: { id, institucionId: a.institucionId }, include: { designaciones: true, motivoNomenclador: true } });
+      if (!s) throw new NotFoundException('Solicitud no encontrada');
+      if (s.motivoNomenclador?.codigo !== '1.2') throw new ConflictException('Los tramos son de licencias por largo tratamiento (1.2)');
+      if (!['AUTORIZADA', 'FINALIZADA'].includes(s.estado)) throw new ConflictException('El tramo anterior debe estar autorizado');
+      exigirVersion(s, dto.version);
+      const madreId = s.solicitudPadreId && s.tramo ? s.solicitudPadreId : s.id;
+      const ultimo = await tx.solicitudLicencia.findFirst({
+        where: { OR: [{ id: madreId }, { solicitudPadreId: madreId, tramo: { not: null } }], estado: { notIn: ['ANULADA', 'RECHAZADA'] } },
+        orderBy: { fechaHasta: 'desc' },
+      });
+      if (ultimo && ultimo.id !== s.id) throw new ConflictException(`El último tramo es ${ultimo.numero}: agregue el siguiente desde ese tramo`);
+      if (s.id === madreId && !s.tramo) await tx.solicitudLicencia.update({ where: { id: s.id }, data: { tramo: 1 } });
+      const desde = sumarDias(s.fechaHasta, 1);
+      const hasta = dto.fechaHasta ? parseFecha(dto.fechaHasta) : sumarDias(desde, 29);
+      if (hasta < desde) throw new BadRequestException('El fin del tramo debe ser posterior a su inicio');
+      const nuevo = await this.solicitudes.crear(a, {
+        docenteId: s.docenteId, motivoId: s.motivoId!, designacionIds: s.designaciones.map((d) => d.designacionId),
+        variantes: s.designaciones.filter((d) => d.varianteId).map((d) => ({ designacionId: d.designacionId, varianteId: d.varianteId! })),
+        fechaDesde: formatoISO(desde), fechaHasta: formatoISO(hasta), motivo: s.motivo ?? undefined,
+      }, tx, { derivada: true });
+      const numeroTramo = (s.tramo ?? 1) + 1;
+      await tx.solicitudLicencia.update({ where: { id: nuevo.id }, data: { solicitudPadreId: madreId, tramo: numeroTramo, solicitanteId: s.solicitanteId } });
+      await this.auditoria.registrar(a, 'AGREGAR_TRAMO', 'solicitud', madreId, null, { tramo: numeroTramo, nueva: nuevo.id }, tx);
+      return { ...nuevo, tramo: numeroTramo, solicitudPadreId: madreId };
+    });
+  }
+
+  /** Tramos de un largo tratamiento con el acumulado y el tramo de haberes vigente (art. 309 b 2). */
+  async tramos(a: Actor, id: string) {
+    const s = await this.prisma.solicitudLicencia.findFirst({ where: { id, institucionId: a.institucionId }, select: { id: true, solicitudPadreId: true, tramo: true, docenteId: true, motivoNomenclador: { select: { codigo: true } } } });
+    if (!s) throw new NotFoundException('Solicitud no encontrada');
+    if (s.motivoNomenclador?.codigo !== '1.2') throw new ConflictException('Los tramos son de licencias por largo tratamiento (1.2)');
+    const madreId = s.solicitudPadreId && s.tramo ? s.solicitudPadreId : s.id;
+    const filas = await this.prisma.solicitudLicencia.findMany({
+      where: { OR: [{ id: madreId }, { solicitudPadreId: madreId, tramo: { not: null } }] },
+      include: { instrumentos: { where: { tipo: { in: ['DICTAMEN', 'DISPOSICION'] } } } },
+      orderBy: { fechaDesde: 'asc' },
+    });
+    // Largos tratamientos anteriores del docente que no son de esta serie: también acumulan (discontinuos).
+    const previos = await this.prisma.solicitudLicencia.aggregate({
+      where: { docenteId: s.docenteId, motivoNomenclador: { codigo: '1.2' }, estado: { in: ['AUTORIZADA', 'FINALIZADA', 'INTERRUMPIDA'] }, id: { notIn: filas.map((f) => f.id) }, fechaHasta: { lt: filas[0].fechaDesde } },
+      _sum: { diasComputados: true },
+    });
+    return resumenTramos(filas.map((f) => ({
+      id: f.id, numero: f.numero, tramo: f.tramo ?? (f.id === madreId ? 1 : null), desde: f.fechaDesde, hasta: f.fechaHasta, dias: f.diasComputados, estado: f.estado,
+      sr01: f.instrumentos.find((i) => i.tipo === 'DICTAMEN')?.numero ?? null, disposicion: f.instrumentos.find((i) => i.tipo === 'DISPOSICION')?.numero ?? null,
+    })), previos._sum.diasComputados ?? 0);
   }
 
   /**
@@ -247,6 +328,8 @@ export class CircuitoService {
       const finUsado = sumarDias(fecha, -1);
       const r = await this.solicitudes.cambiarEstado(tx, a, s, 'INTERRUMPIDA', `Interrumpida desde el ${formatoISO(fecha)} por ${causa} (art. 315).${dto.observaciones ? ` ${dto.observaciones}` : ''}`,
         { fechaHasta: finUsado, diasComputados: diasCorridos(s.fechaDesde, finUsado) });
+      // La interrupción lleva su propio número en el libro de disposiciones.
+      await this.disposiciones.emitir(tx, a, s.id, `Interrupción de la licencia desde el ${formatoISO(fecha)} por ${causa} (art. 315)`);
       // El resto queda como borrador para retomarlo: hay que ajustar las fechas cuando se reanude.
       const resto = await this.solicitudes.crear(a, {
         docenteId: s.docenteId, motivoId: s.motivoId!, designacionIds: s.designaciones.map((d) => d.designacionId),

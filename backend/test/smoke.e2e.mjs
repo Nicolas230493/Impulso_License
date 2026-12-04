@@ -9,6 +9,7 @@
  */
 // Lee backend/.env (SEED_ADMIN_PASSWORD, API_URL) sin pisar variables ya definidas: el mismo comando sirve en
 // Linux y en Windows, sin anteponer VARIABLE=valor. Requiere Node 20.12+ (en versiones anteriores, definirlas a mano).
+import { loginCompleto } from './primer-ingreso.mjs';
 try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* sin .env o Node sin loadEnvFile */ }
 const API = process.env.API_URL ?? 'http://127.0.0.1:3000/api';
 const PASSWORD = process.env.SEED_ADMIN_PASSWORD;
@@ -25,12 +26,17 @@ async function req(token, method, path, body, isForm) {
   return { status: r.status, data: ct.includes('json') ? await r.json() : await r.arrayBuffer(), headers: r.headers };
 }
 async function login(email) {
-  const r = await req(null, 'POST', '/auth/login', { email, password: PASSWORD });
-  if (r.status !== 200) throw new Error(`login ${email}: ${JSON.stringify(r.data)}`);
+  const r = await loginCompleto(req, email, PASSWORD);
   return { token: r.data.accessToken, cookie: r.headers.get('set-cookie'), usuario: r.data.usuario };
 }
 const iso = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
+// Con la base recién sembrada, el cambio de contraseña pendiente bloquea todo lo demás (lo completa loginCompleto).
+const primero = await req(null, 'POST', '/auth/login', { email: 'laura.garcia@demo.edu.ar', password: PASSWORD });
+if (primero.data.usuario?.debeCambiarPassword) {
+  const r = await req(primero.data.accessToken, 'GET', '/docentes/yo');
+  ok(r.status === 403 && r.data.message === 'Debe cambiar su contraseña antes de continuar', 'cambio de contraseña pendiente → 403', r.data);
+}
 const laura = await login('laura.garcia@demo.edu.ar');
 const secre = await login('secretaria@demo.edu.ar');
 const dire = await login('direccion@demo.edu.ar');

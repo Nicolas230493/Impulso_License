@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { CargosService } from './cargos.service';
-import { BajaDesignacionDto, LicenciaAutomaticaDto, CargoDto, CursoDto, DesignacionDto, EspacioDto } from './cargos.dto';
+import { BajaDesignacionDto, LicenciaAutomaticaDto, CargoDto, CursoDto, DesignacionDto, EspacioDto, PeriodoDesignacionDto } from './cargos.dto';
 import { Actor, ActorActual } from '../../common/actor';
 import { RequierePermisos } from '../../common/decoradores';
 import { CircuitoService } from '../licencias/circuito.service';
@@ -49,5 +49,13 @@ export class CargosController {
   @Post('designaciones/:id/licencia-automatica') @RequierePermisos(P.CARGOS_GESTIONAR)
   licenciaAutomatica(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: LicenciaAutomaticaDto) {
     return this.circuito.licenciaAutomatica(a, id, dto.designacionAfectadaId);
+  }
+
+  /** Períodos de servicio de la designación (constancia de servicios: altas y bajas con sus disposiciones). */
+  @Post('designaciones/:id/periodos') @RequierePermisos(P.CARGOS_GESTIONAR)
+  agregarPeriodo(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PeriodoDesignacionDto) { return this.svc.agregarPeriodo(a, id, dto); }
+  @Delete('designaciones/:id/periodos/:periodoId') @HttpCode(204) @RequierePermisos(P.CARGOS_GESTIONAR)
+  eliminarPeriodo(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Param('periodoId', ParseUUIDPipe) periodoId: string) {
+    return this.svc.eliminarPeriodo(a, id, periodoId);
   }
 }

@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/hooks/useAuth';
+import { P } from '@/utils/permisos';
 import { Ban, Check, CheckCircle2, Circle, FileText, Inbox, Lock, MessageSquareWarning, Pencil, Send, Trash2, Upload, UserCheck, XCircle } from 'lucide-react';
 import { api, descargar, esConflicto, mensajesError } from '@/services/api';
 import type { SolicitudDetalle as Detalle } from '@/types';
@@ -8,11 +10,17 @@ import { Alerta, Boton, Campo, Cargando, Dato, Encabezado, Input, Insignia, Moda
 import { EstadoReemplazoBadge, EstadoSolicitudBadge } from '@/components/Estados';
 import { CANAL, CATEGORIA, descripcionDesignacion, ESTADO_SOLICITUD, fecha, fechaHora, hoyISO, REVISTA, tamanio, UNIDAD } from '@/utils/formato';
 
+const COLOR_ETIQUETA: Record<string, string> = {
+  FALTA_RM: 'bg-red-50 text-red-700 ring-red-300', DOCUMENTACION_INCOMPLETA: 'bg-amber-50 text-amber-700 ring-amber-300',
+  FUERA_DE_TERMINO: 'bg-orange-50 text-orange-700 ring-orange-300', RESERVADO: 'bg-slate-100 text-slate-700 ring-slate-300', CONTINUA: 'bg-sky-50 text-sky-700 ring-sky-300',
+};
+
 type Dialogo = null | 'OBSERVADA' | 'RECHAZADA' | 'APROBADA' | 'anular' | 'reincorporar' | 'documento' | 'DICTAMEN' | 'RESOLUCION' | 'excepcion' | 'interrumpir';
 
 export default function SolicitudDetalle() {
   const { id } = useParams();
   const qc = useQueryClient();
+  const { puede } = useAuth();
   const [error, setError] = useState<string[]>();
   const [exito, setExito] = useState<string>();
   const [ocupado, setOcupado] = useState(false);
@@ -68,6 +76,13 @@ export default function SolicitudDetalle() {
       />
       <div className="mb-6 space-y-3">
         <Alerta mensajes={error} />
+        {!!s.etiquetas?.length && (
+          <div className="flex flex-wrap gap-2">
+            {s.etiquetas.map((e) => (
+              <span key={e.codigo} title={e.detalle} className={`rounded-md px-2 py-1 text-xs font-medium ring-1 ${COLOR_ETIQUETA[e.codigo]}`}>{e.texto}{e.detalle ? ` · ${e.detalle}` : ''}</span>
+            ))}
+          </div>
+        )}
         {exito && <Alerta tipo="exito" mensajes={[exito]} />}
         {s.estado === 'OBSERVADA' && <Alerta tipo="info" mensajes={[`Observación: ${s.historial.at(-1)?.comentario ?? ''}`, 'Corrija lo indicado y vuelva a presentar la solicitud.']} />}
         {a.decidir && pasoActual && <Alerta tipo="info" mensajes={[`Esta solicitud espera su intervención: ${pasoActual.nombre}.`]} />}
@@ -132,13 +147,16 @@ export default function SolicitudDetalle() {
             </Tarjeta>
           )}
 
+          {s.motivoNomenclador?.codigo === '1.2' && <TramosLargo solicitudId={s.id} version={s.version} puedeAgregar={a.cargarDictamen || a.cargarResolucion || puede(P.LICENCIAS_REVISAR)} onCambio={() => qc.invalidateQueries({ queryKey: ['solicitud', s.id] })} />}
+          {puede(P.LICENCIAS_REVISAR) && ['ELEVADA', 'PENDIENTE_DICTAMEN', 'EN_REVISION', 'AUTORIZADA'].includes(s.estado) && <NotaElevacion solicitudId={s.id} numero={s.numero} />}
+
           {!!s.instrumentos?.length && (
             <Tarjeta titulo="Instrumentos legales" sinPadding>
               <ul className="divide-y divide-slate-100">
                 {s.instrumentos.map((i) => (
                   <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm">
                     <span>
-                      <strong>{{ DISPOSICION: 'Disposición', RESOLUCION: 'Resolución', DICTAMEN: 'Dictamen' }[i.tipo]} N.º {i.numero}</strong> · {i.emisor} · {fecha(i.fecha)}
+                      <strong>{{ DISPOSICION: 'Disposición', RESOLUCION: 'Resolución', DICTAMEN: 'Dictamen (SR-01)', ACTO: 'Acto' }[i.tipo]} N.º {i.numero}</strong> · {i.emisor} · {fecha(i.fecha)}
                       {i.favorable === false && <Insignia color="ml-2 bg-red-50 text-red-700 ring-red-300">Desfavorable</Insignia>}
                     </span>
                     {i.archivoId && <Boton variante="fantasma" onClick={() => descargar(`/archivos/${i.archivoId}`, `${i.tipo.toLowerCase()}-${i.numero}`).catch((e) => setError(mensajesError(e)))}>Descargar</Boton>}
@@ -317,7 +335,8 @@ function SubirDocumento({ requeridos, ocupado, onSubir }: { requeridos: string[]
 
 function InstrumentoForm({ tipo, ocupado, onEnviar }: { tipo: 'DICTAMEN' | 'RESOLUCION'; ocupado: boolean; onEnviar: (fd: FormData) => void }) {
   const ref = useRef<HTMLInputElement>(null);
-  const [d, setD] = useState({ numero: '', fecha: hoyISO(), emisor: tipo === 'DICTAMEN' ? 'Reconocimientos Médicos' : '', favorable: 'true', observaciones: '' });
+  const [d, setD] = useState({ numero: '', fecha: hoyISO(), emisor: tipo === 'DICTAMEN' ? 'Reconocimientos Médicos' : '', favorable: 'true', observaciones: '', fechaSolicitud: '', desde: '', hasta: '', tipoLicenciaRM: '', auditor: '', familiarNombre: '', familiarParentesco: '', familiarInternacion: '' });
+  const sr = (k: keyof typeof d, etiqueta: string, tipoInput = 'text') => <Campo etiqueta={etiqueta}>{(i) => <Input id={i} type={tipoInput} value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value })} />}</Campo>;
   return (
     <form className="space-y-4" onSubmit={(e) => {
       e.preventDefault();
@@ -329,9 +348,19 @@ function InstrumentoForm({ tipo, ocupado, onEnviar }: { tipo: 'DICTAMEN' | 'RESO
       onEnviar(fd);
     }}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Campo etiqueta="Número">{(i) => <Input id={i} required value={d.numero} onChange={(e) => setD({ ...d, numero: e.target.value })} />}</Campo>
+        <Campo etiqueta={tipo === 'DICTAMEN' ? 'N.º de SR-01' : 'Número'}>{(i) => <Input id={i} required value={d.numero} onChange={(e) => setD({ ...d, numero: e.target.value })} />}</Campo>
         <Campo etiqueta="Fecha">{(i) => <Input id={i} type="date" required value={d.fecha} onChange={(e) => setD({ ...d, fecha: e.target.value })} />}</Campo>
       </div>
+      {tipo === 'DICTAMEN' && (
+        <fieldset className="grid gap-4 rounded-md border border-slate-200 p-3 sm:grid-cols-2">
+          <legend className="px-1 text-xs font-semibold text-slate-600">Formulario SR-01</legend>
+          {sr('desde', 'Otorga desde', 'date')}{sr('hasta', 'Otorga hasta', 'date')}
+          {sr('fechaSolicitud', 'Fecha de solicitud', 'date')}{sr('tipoLicenciaRM', 'Tipo de licencia (RM)')}
+          {sr('auditor', 'Auditor/a médico/a')}{sr('familiarNombre', 'Familiar enfermo (si corresponde)')}
+          {sr('familiarParentesco', 'Parentesco')}{sr('familiarInternacion', 'Internación (lugar)')}
+          <p className="text-xs text-slate-500 sm:col-span-2">El período que otorga Reconocimientos Médicos es el que sale en el IL-01. Los datos del familiar se guardan cifrados.</p>
+        </fieldset>
+      )}
       <Campo etiqueta="Emitido por" ayuda={tipo === 'RESOLUCION' ? 'Ministerio, Subsecretaría, Dirección Regional, Supervisión…' : undefined}>{(i) => <Input id={i} required value={d.emisor} onChange={(e) => setD({ ...d, emisor: e.target.value })} />}</Campo>
       <Campo etiqueta="Resultado">{(i) => (
         <Select id={i} value={d.favorable} onChange={(e) => setD({ ...d, favorable: e.target.value })}>
@@ -376,5 +405,91 @@ function InterrupcionForm({ ocupado, onEnviar }: { ocupado: boolean; onEnviar: (
       <p className="text-xs text-slate-500">El resto de los días queda en una solicitud en borrador para retomarlos más adelante.</p>
       <div className="flex justify-end"><Boton type="submit" cargando={ocupado}>Interrumpir</Boton></div>
     </form>
+  );
+}
+
+interface FilaTramo { id: string; numero: string; tramo: number | null; desde: string; hasta: string; dias: number; estado: string; sr01: string | null; disposicion: string | null; computa: boolean; acumulado: number; pctHaberes: number | null }
+
+/** Largo tratamiento (1.2): tramos de 30 días con su SR-01 y disposición, y el acumulado que define el % de haberes. */
+function TramosLargo({ solicitudId, version, puedeAgregar, onCambio }: { solicitudId: string; version: number; puedeAgregar: boolean; onCambio: () => void }) {
+  const qc = useQueryClient();
+  const [hasta, setHasta] = useState('');
+  const [error, setError] = useState<string[]>();
+  const q = useQuery({ queryKey: ['tramos', solicitudId], queryFn: async () => (await api.get<{ filas: FilaTramo[]; acumulado: number; pctVigente: number; diasAl100: number; excede: boolean }>(`/solicitudes/${solicitudId}/tramos`)).data });
+  const agregar = useMutation({
+    mutationFn: async () => (await api.post<{ id: string }>(`/solicitudes/${solicitudId}/tramos`, { version, fechaHasta: hasta || undefined })).data,
+    onSuccess: () => { setHasta(''); setError(undefined); qc.invalidateQueries({ queryKey: ['tramos'] }); onCambio(); }, onError: (e) => setError(mensajesError(e)),
+  });
+  if (q.isLoading) return <Cargando />;
+  if (!q.data) return null;
+  const r = q.data;
+  return (
+    <Tarjeta sinPadding titulo={`Largo tratamiento · ${r.acumulado} días acumulados · haberes ${r.pctVigente} %`}>
+      {r.excede && <div className="p-3"><Alerta mensajes={['Se superaron los 3 años de largo tratamiento.']} /></div>}
+      <table className="min-w-full divide-y divide-slate-100 text-sm">
+        <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+          <tr><th className="px-4 py-2">Tramo</th><th className="px-4 py-2">Período</th><th className="px-4 py-2">Días</th><th className="px-4 py-2">SR-01</th><th className="px-4 py-2">Disposición</th><th className="px-4 py-2">Acumulado</th><th className="px-4 py-2">Haberes</th></tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {r.filas.map((f) => (
+            <tr key={f.id} className={f.id === solicitudId ? 'bg-indigo-50/50' : ''}>
+              <td className="px-4 py-2"><Link className="text-indigo-700 hover:underline" to={`/solicitudes/${f.id}`}>{f.tramo ?? '—'} · {f.numero}</Link></td>
+              <td className="px-4 py-2">{fecha(f.desde)} – {fecha(f.hasta)}</td>
+              <td className="px-4 py-2">{f.dias}</td>
+              <td className="px-4 py-2">{f.sr01 ?? <span className="text-red-700">Falta RM</span>}</td>
+              <td className="px-4 py-2">{f.disposicion ?? '—'}</td>
+              <td className="px-4 py-2">{f.computa ? f.acumulado : '—'}</td>
+              <td className="px-4 py-2">{f.pctHaberes !== null ? `${f.pctHaberes} %` : '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {puedeAgregar && (
+        <form className="flex flex-wrap items-end gap-2 border-t border-slate-100 p-3" onSubmit={(e) => { e.preventDefault(); agregar.mutate(); }}>
+          <Campo etiqueta="Fin del próximo tramo" ayuda="Vacío = 30 días corridos">{(i) => <Input id={i} type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} />}</Campo>
+          <Boton type="submit" variante="secundario" cargando={agregar.isPending}>Agregar tramo</Boton>
+        </form>
+      )}
+      {error && <div className="px-3 pb-3"><Alerta mensajes={error} /></div>}
+    </Tarjeta>
+  );
+}
+
+/** Nota de elevación con el checklist de adjuntos (tareas pasivas, largo tratamiento). */
+function NotaElevacion({ solicitudId, numero }: { solicitudId: string; numero: string }) {
+  const [abierto, setAbierto] = useState(false);
+  const [d, setD] = useState({ numero: '', destinatario: 'Dirección de Recursos Humanos', adjuntos: [] as string[] });
+  const [error, setError] = useState<string[]>();
+  const [ocupado, setOcupado] = useState(false);
+  const lista = useQuery({ queryKey: ['adjuntos-elevacion'], enabled: abierto, queryFn: async () => (await api.get<string[]>('/secretaria/documentos/adjuntos-elevacion')).data });
+  const generar = async () => {
+    setOcupado(true); setError(undefined);
+    try {
+      await descargar(`/secretaria/documentos/solicitudes/${solicitudId}/nota-elevacion`, `nota-elevacion-${numero}.pdf`, d);
+      setAbierto(false);
+    } catch (e) { setError(mensajesError(e)); } finally { setOcupado(false); }
+  };
+  return (
+    <>
+      <Tarjeta titulo="Elevación">
+        <Boton variante="secundario" onClick={() => setAbierto(true)}><FileText className="size-4" /> Nota de elevación</Boton>
+      </Tarjeta>
+      <Modal abierto={abierto} titulo="Nota de elevación" onCerrar={() => setAbierto(false)}>
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); generar(); }}>
+          <Campo etiqueta="N.º de nota">{(i) => <Input id={i} required value={d.numero} onChange={(e) => setD({ ...d, numero: e.target.value })} />}</Campo>
+          <Campo etiqueta="Destinatario">{(i) => <Input id={i} required value={d.destinatario} onChange={(e) => setD({ ...d, destinatario: e.target.value })} />}</Campo>
+          <fieldset>
+            <legend className="mb-1 text-sm font-medium text-slate-700">Se adjunta</legend>
+            {lista.data?.map((x) => (
+              <label key={x} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={d.adjuntos.includes(x)} onChange={(e) => setD({ ...d, adjuntos: e.target.checked ? [...d.adjuntos, x] : d.adjuntos.filter((y) => y !== x) })} /> {x}
+              </label>
+            ))}
+          </fieldset>
+          <Alerta mensajes={error} />
+          <div className="flex justify-end"><Boton type="submit" cargando={ocupado}>Generar PDF</Boton></div>
+        </form>
+      </Modal>
+    </>
   );
 }

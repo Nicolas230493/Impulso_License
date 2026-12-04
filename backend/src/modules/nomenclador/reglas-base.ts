@@ -243,10 +243,13 @@ export function reglaBase(v: VarianteParaRegla): ReglaDefinicionEntrada | null {
   return { ...base, revista: v.revistas };
 }
 
-/** Planilla IL de un motivo (IL2 = extraordinarias). Provisorio hasta tener los modelos reales de IL1 e IL2. */
+/**
+ * Planilla IL de un motivo según el instructivo oficial: el IL-01 (licencias por enfermedad) lleva solo la
+ * agrupación 1; el IL-02 (licencias, permisos, inasistencias y sanciones) las agrupaciones 2, 3 y 4. Los movimientos
+ * provisorios (5) no van a ninguna.
+ */
 export function planillaDeMotivo(codigo: string): 'IL1' | 'IL2' | 'NINGUNA' {
-  const [agr] = codigo.split('.');
-  if (agr === '4' || agr === '5') return 'NINGUNA';
-  const r = MOTIVOS[codigo]?.({ codigo: `${codigo}.1`, revistas: ['TITULAR'], pctHaberes: 100 });
-  return (r?.planillaIL as 'IL1' | 'IL2' | undefined) ?? 'IL1';
+  const agr = Number(codigo.split('.')[0]);
+  if (agr === 1) return 'IL1';
+  return agr >= 2 && agr <= 4 ? 'IL2' : 'NINGUNA';
 }

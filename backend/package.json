@@ -17,7 +17,7 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "bootstrap:admin": "ts-node prisma/bootstrap-admin.ts",
-    "test:e2e": "node test/smoke.e2e.mjs && node test/seguridad.e2e.mjs && node test/ley647.e2e.mjs",
+    "test:e2e": "node test/smoke.e2e.mjs && node test/seguridad.e2e.mjs && node test/ley647.e2e.mjs && node test/secretaria.e2e.mjs",
     "audit:ci": "npm audit --audit-level=high",
     "migrar:solicitudes": "ts-node prisma/migrar-solicitudes.ts",
     "importar:disposiciones": "ts-node prisma/importar-disposiciones.ts",

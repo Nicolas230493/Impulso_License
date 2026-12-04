@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, SerieDisposicion } from '@prisma/client';
 import PDFDocument from 'pdfkit';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Actor, tienePermiso } from '../../common/actor';
@@ -7,11 +7,16 @@ import { P } from '../../common/permisos';
 import { formatoISO, hoy } from '../../common/fechas';
 import { accesoCompleto } from '../../common/sensitive/sensitive-data.policy';
 import { NOMBRE_APP, PIE_INFORMES } from '../reportes/exportar';
+import { numeroInterno, serieDeMotivo } from '../secretaria/normalizacion';
 
 type Tx = Prisma.TransactionClient;
 
-/** Número de disposición: correlativo por institución y año (pregunta abierta del spec: se asumió anual). */
-export const formatoDisposicion = (n: number, anio: number) => `${n}/${anio}`;
+/** Órgano que dispone según el título de la autoridad (en un IES el "Director" del nomenclador es el Rector). */
+export const organoQueDispone = (titulo: string | null | undefined) => (/rector/i.test(titulo ?? '') ? 'EL RECTORADO' : 'LA DIRECCIÓN');
+
+/** Actos que se registran en el libro sin número de disposición. */
+export const ACTOS_SIN_NUMERO = { ALTA_MEDICA: 'Alta médica', RENUNCIA: 'Renuncia' } as const;
+export type ActoSinNumero = keyof typeof ACTOS_SIN_NUMERO;
 
 const fechaLarga = (f: Date) => f.toLocaleDateString('es-AR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const REVISTA: Record<string, string> = { TITULAR: 'titular', INTERINO: 'interino/a', TRANSITORIO: 'transitorio/a', SUPLENTE: 'suplente', PROVISIONAL: 'provisional' };
@@ -24,21 +29,42 @@ const REVISTA: Record<string, string> = { TITULAR: 'titular', INTERINO: 'interin
 export class DisposicionesService {
   constructor(private prisma: PrismaService) {}
 
-  async siguienteNumero(tx: Tx, institucionId: string, anio: number) {
+  /**
+   * Siguiente número de la serie (LICENCIAS o JUSTIFICADAS) en el año. Se asigna al emitir, dentro de la transacción:
+   * sin huecos ni preasignación (el libro en papel tenía números reservados hasta 1000/26).
+   */
+  async siguienteNumero(tx: Tx, institucionId: string, anio: number, serie: SerieDisposicion) {
+    const tipo = `DISPOSICION_${serie}`;
     const [fila] = await tx.$queryRaw<{ ultimo: number }[]>`
-      INSERT INTO "secuencias_documentos" ("institucion_id", "tipo", "anio", "ultimo") VALUES (${institucionId}, 'DISPOSICION', ${anio}, 1)
+      INSERT INTO "secuencias_documentos" ("institucion_id", "tipo", "anio", "ultimo") VALUES (${institucionId}, ${tipo}, ${anio}, 1)
       ON CONFLICT ("institucion_id", "tipo", "anio") DO UPDATE SET "ultimo" = "secuencias_documentos"."ultimo" + 1
       RETURNING "ultimo"`;
-    return formatoDisposicion(Number(fila.ultimo), anio);
+    const correlativo = Number(fila.ultimo);
+    return { serie, correlativo, anio, numero: numeroInterno(correlativo, anio) };
   }
 
-  /** Emite la disposición de una solicitud autorizada por la escuela. */
-  async emitir(tx: Tx, a: Actor, solicitudId: string) {
+  /**
+   * Emite la disposición de una solicitud autorizada por la escuela, en la serie que corresponde a su motivo.
+   * `observaciones` distingue disposiciones propias de un movimiento (p. ej. la interrupción de una licencia).
+   */
+  async emitir(tx: Tx, a: Actor, solicitudId: string, observaciones?: string) {
     const fecha = hoy();
+    const s = await tx.solicitudLicencia.findUniqueOrThrow({ where: { id: solicitudId }, select: { motivoNomenclador: { select: { codigo: true } }, institucion: { select: { tituloAutoridad: true } } } });
+    const n = await this.siguienteNumero(tx, a.institucionId, fecha.getUTCFullYear(), serieDeMotivo(s.motivoNomenclador?.codigo));
     return tx.instrumentoLegal.create({
       data: {
-        institucionId: a.institucionId, solicitudId, tipo: 'DISPOSICION', numero: await this.siguienteNumero(tx, a.institucionId, fecha.getUTCFullYear()),
-        fecha, emisor: 'Dirección', favorable: true, registradoPorId: a.usuarioId,
+        institucionId: a.institucionId, solicitudId, tipo: 'DISPOSICION', numero: n.numero, serie: n.serie, correlativo: n.correlativo, anio: n.anio,
+        fecha, emisor: s.institucion.tituloAutoridad.replace(/\/a$/, '') || 'Dirección', favorable: true, observaciones, registradoPorId: a.usuarioId,
+      },
+    });
+  }
+
+  /** Movimiento del libro sin número de disposición (alta médica, renuncia): queda registrado con "S/N". */
+  async registrarActo(tx: Tx, a: Actor, solicitudId: string, acto: ActoSinNumero, fecha: Date, observaciones?: string) {
+    return tx.instrumentoLegal.create({
+      data: {
+        institucionId: a.institucionId, solicitudId, tipo: 'ACTO', numero: 'S/N', fecha, emisor: ACTOS_SIN_NUMERO[acto], favorable: true,
+        observaciones, registradoPorId: a.usuarioId,
       },
     });
   }
@@ -50,6 +76,7 @@ export class DisposicionesService {
       include: {
         institucion: true,
         docente: true,
+        reconocimientos: { orderBy: { createdAt: 'asc' } },
         tipoLicencia: { select: { nombre: true, sensible: true } },
         motivoNomenclador: true,
         designaciones: { include: { designacion: { include: { cargo: true, curso: true, espacio: true } }, variante: true } },
@@ -61,6 +88,8 @@ export class DisposicionesService {
     if (!puedeVer) throw new ForbiddenException();
     if ((s.tipoLicencia.sensible || s.reservada) && !accesoCompleto(a, s.docenteId)) throw new ForbiddenException('La disposición contiene datos sensibles');
     const disp = s.instrumentos.find((i) => i.tipo === 'DISPOSICION');
+    const justifica = disp?.serie === 'JUSTIFICADAS';
+    const organo = organoQueDispone(s.institucion.tituloAutoridad);
     if (!disp) throw new NotFoundException('La solicitud no tiene disposición');
 
     const tramos = Array.isArray(s.tramosHaberes) ? (s.tramosHaberes as { dias: number; pct: number }[]) : [];
@@ -68,6 +97,7 @@ export class DisposicionesService {
       ? tramos.map((t) => `${t.dias} días con el ${t.pct} % de haberes`).join(' y ')
       : s.pctHaberes === null ? 'según corresponda' : s.pctHaberes === 0 ? 'sin goce de haberes' : s.pctHaberes === 100 ? 'con goce íntegro de haberes' : `con el ${s.pctHaberes} % de haberes`;
     const dictamen = s.instrumentos.find((i) => i.tipo === 'DICTAMEN' && i.favorable !== false);
+    const sr01 = dictamen ? s.reconocimientos.find((r) => r.instrumentoId === dictamen.id) : undefined;
 
     const buffer = await new Promise<Buffer>((resolve, reject) => {
       const doc = new PDFDocument({ size: 'A4', margin: 56, info: { Title: `Disposición ${disp.numero}`, Creator: NOMBRE_APP, Producer: NOMBRE_APP } });
@@ -83,20 +113,24 @@ export class DisposicionesService {
         .text(`la solicitud ${s.numero} presentada por ${s.docente.apellido}, ${s.docente.nombre} (DNI ${s.docente.dni}, legajo ${s.docente.legajo}); y`);
       doc.moveDown(0.5).font('Helvetica-Bold').text('CONSIDERANDO: ', { continued: true }).font('Helvetica')
         .text(`que la licencia encuadra en ${s.designaciones.map((d) => `el art. ${d.variante?.encuadreLegal ?? '—'} de la Ley 647-E`).filter((x, i, l) => l.indexOf(x) === i).join(' y ')}` +
-          `${dictamen ? `, con dictamen de Reconocimientos Médicos N.º ${dictamen.numero} del ${fechaLarga(dictamen.fecha)}` : ''}` +
+          `${dictamen ? `, con dictamen de Reconocimientos Médicos (SR-01 N.º ${dictamen.numero}) del ${fechaLarga(dictamen.fecha)}${sr01 ? ` por ${sr01.diasCorridos} días corridos` : ''}` : ''}` +
           `${s.excepcionInstrumento ? `, y con la excepción dispuesta por ${s.excepcionInstrumento}` : ''};`);
       doc.moveDown(0.5).text('Por ello,');
-      doc.moveDown(0.5).font('Helvetica-Bold').text('LA DIRECCIÓN DISPONE:', { align: 'center' });
+      doc.moveDown(0.5).font('Helvetica-Bold').text(`${organo} DISPONE:`, { align: 'center' });
+      const motivoTexto = s.motivoNomenclador ? `${s.motivoNomenclador.codigo} – ${s.motivoNomenclador.nombre.toLowerCase()}` : s.tipoLicencia.nombre;
+      const hastaTexto = s.continua ? 'y continúa' : `hasta el ${fechaLarga(s.fechaHasta)} (${s.diasComputados} días)`;
       doc.moveDown(0.5).font('Helvetica-Bold').text('Artículo 1.º: ', { continued: true }).font('Helvetica')
-        .text(`Conceder a ${s.docente.apellido}, ${s.docente.nombre} licencia por ${s.motivoNomenclador ? `${s.motivoNomenclador.codigo} – ${s.motivoNomenclador.nombre.toLowerCase()}` : s.tipoLicencia.nombre} ` +
-          `desde el ${fechaLarga(s.fechaDesde)} hasta el ${fechaLarga(s.fechaHasta)} (${s.diasComputados} días), ${pago}, en las siguientes designaciones:`);
+        .text(justifica
+          ? `Justificar la inasistencia de ${s.docente.apellido}, ${s.docente.nombre} por ${motivoTexto} desde el ${fechaLarga(s.fechaDesde)} ${hastaTexto}, ${pago}, en las siguientes designaciones:`
+          : `Conceder a ${s.docente.apellido}, ${s.docente.nombre} licencia por ${motivoTexto} desde el ${fechaLarga(s.fechaDesde)} ${hastaTexto}, ${pago}, en las siguientes designaciones:`);
       for (const d of s.designaciones) {
         const g = d.designacion;
         doc.text(`• ${g.cargo.nombre}${g.espacio ? ` – ${g.espacio.nombre}` : ''}${g.curso ? ` – ${g.curso.nombre}` : ''}, ${REVISTA[d.revista ?? g.situacionRevista] ?? ''}` +
           `${d.variante ? ` (código ${d.variante.codigo}, encuadre ${d.variante.encuadreLegal ?? '—'})` : ''}.`, { indent: 18 });
       }
       doc.moveDown(0.5).font('Helvetica-Bold').text('Artículo 2.º: ', { continued: true }).font('Helvetica').text('Notificar al interesado, registrar y archivar.');
-      doc.moveDown(4).text('_______________________________', { align: 'right' }).text('Firma y sello de la Dirección', { align: 'right' });
+      doc.moveDown(4).text('_______________________________', { align: 'right' })
+        .text(`${s.institucion.nombreAutoridad ? `${s.institucion.nombreAutoridad}\n` : ''}${s.institucion.tituloAutoridad}`, { align: 'right' });
       doc.page.margins.bottom = 0; // el pie va dentro del margen, sin agregar páginas
       doc.fontSize(7).fillColor('#6B7280').text(`${NOMBRE_APP} · ${PIE_INFORMES} · Generado el ${formatoISO(hoy())}`, 56, doc.page.height - 40, { width: doc.page.width - 112, align: 'center', lineBreak: false });
       doc.end();

@@ -50,7 +50,10 @@ export function FichaDocente({ id }: { id: string }) {
       <Encabezado
         titulo={`${d.apellido}, ${d.nombre}`}
         subtitulo={<span className="flex flex-wrap items-center gap-2">Legajo {d.legajo} · DNI {d.dni} <Insignia>{ESTADO_LABORAL[d.estadoLaboral]}</Insignia></span>}
-        acciones={puede(P.DOCENTES_GESTIONAR) && <Link to={`/docentes/${id}/editar`}><Boton variante="secundario"><Pencil className="size-4" /> Editar</Boton></Link>}
+        acciones={<>
+          <DocumentosDocente docenteId={id!} />
+          {puede(P.DOCENTES_GESTIONAR) && <Link to={`/docentes/${id}/editar`}><Boton variante="secundario"><Pencil className="size-4" /> Editar</Boton></Link>}
+        </>}
       />
       <div role="tablist" className="mb-4 flex gap-1 overflow-x-auto border-b border-slate-200">
         {PESTANAS.map((p) => (
@@ -292,5 +295,49 @@ function NovedadModal({ docenteId, designaciones, onCerrar }: { docenteId: strin
         <div className="flex justify-end gap-2"><Boton type="button" variante="secundario" onClick={onCerrar}>Cancelar</Boton><Boton type="submit" cargando={ocupado}>Registrar</Boton></div>
       </form>
     </Modal>
+  );
+}
+
+/** Documentos de Secretaría del docente: constancia de servicios, planilla personal anual e informe de licencias a RR.HH. */
+function DocumentosDocente({ docenteId }: { docenteId: string }) {
+  const { puede } = useAuth();
+  const [abierto, setAbierto] = useState(false);
+  const [anio, setAnio] = useState(String(new Date().getFullYear()));
+  const [inf, setInf] = useState({ numeroNota: '', desde: '', hasta: '' });
+  const [error, setError] = useState<string[]>();
+  const [ocupado, setOcupado] = useState<string>();
+  const bajar = async (clave: string, fn: () => Promise<void>) => {
+    setOcupado(clave); setError(undefined);
+    try { await fn(); } catch (e) { setError(mensajesError(e)); } finally { setOcupado(undefined); }
+  };
+  const base = `/secretaria/documentos/docentes/${docenteId}`;
+  return (
+    <>
+      <Boton variante="secundario" onClick={() => setAbierto(true)}><FileText className="size-4" /> Documentos</Boton>
+      <Modal abierto={abierto} titulo="Documentos del docente" onCerrar={() => setAbierto(false)}>
+        <div className="space-y-4">
+          <Alerta mensajes={error} />
+          <div className="flex flex-wrap items-end gap-2">
+            <Boton variante="secundario" cargando={ocupado === 'c'} onClick={() => bajar('c', () => descargar(`${base}/constancia`, 'constancia-servicios.pdf', {}))}>Constancia de servicios</Boton>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <Campo etiqueta="Año">{(i) => <Input id={i} type="number" className="w-24" value={anio} onChange={(e) => setAnio(e.target.value)} />}</Campo>
+            <Boton variante="secundario" cargando={ocupado === 'p'} onClick={() => bajar('p', () => descargar(`${base}/planilla-personal?anio=${anio}`, `planilla-personal-${anio}.pdf`))}>Planilla de asistencia anual</Boton>
+          </div>
+          {puede(P.LICENCIAS_VER_TODAS) && (
+            <fieldset className="space-y-2 rounded-md border border-slate-200 p-3">
+              <legend className="px-1 text-xs font-semibold text-slate-600">Informe de licencias a RR.HH.</legend>
+              <div className="grid gap-2 sm:grid-cols-3">
+                <Campo etiqueta="N.º de nota">{(i) => <Input id={i} value={inf.numeroNota} onChange={(e) => setInf({ ...inf, numeroNota: e.target.value })} />}</Campo>
+                <Campo etiqueta="Desde">{(i) => <Input id={i} type="date" value={inf.desde} onChange={(e) => setInf({ ...inf, desde: e.target.value })} />}</Campo>
+                <Campo etiqueta="Hasta">{(i) => <Input id={i} type="date" value={inf.hasta} onChange={(e) => setInf({ ...inf, hasta: e.target.value })} />}</Campo>
+              </div>
+              <Boton variante="secundario" cargando={ocupado === 'i'} onClick={() => bajar('i', () => descargar(`${base}/informe-licencias`, 'informe-licencias.pdf',
+                Object.fromEntries(Object.entries(inf).filter(([, v]) => v))))}>Generar informe</Boton>
+            </fieldset>
+          )}
+        </div>
+      </Modal>
+    </>
   );
 }

@@ -68,3 +68,28 @@ function buscarFin(datos: Buffer): number {
   for (let i = datos.length - 22; i >= minimo; i--) if (datos.readUInt32LE(i) === FIRMA_FIN) return i;
   throw new ZipInseguroError('No es un archivo ZIP válido');
 }
+
+/**
+ * Lee una entrada de un ZIP ya verificado con `verificarZip` (p. ej. `word/document.xml` de un .docx).
+ * Devuelve null si no existe.
+ */
+export function leerEntradaZip(datos: Buffer, nombre: string, limites: LimitesZip = LIMITES_XLSX): Buffer | null {
+  verificarZip(datos, limites);
+  const fin = buscarFin(datos);
+  const entradas = datos.readUInt16LE(fin + 10);
+  let p = datos.readUInt32LE(fin + 16);
+  for (let i = 0; i < entradas; i++) {
+    const metodo = datos.readUInt16LE(p + 10);
+    const comprimido = datos.readUInt32LE(p + 20);
+    const descomprimido = datos.readUInt32LE(p + 24);
+    const largoNombre = datos.readUInt16LE(p + 28), largoExtra = datos.readUInt16LE(p + 30), largoComentario = datos.readUInt16LE(p + 32);
+    const local = datos.readUInt32LE(p + 42);
+    if (datos.toString('utf8', p + 46, p + 46 + largoNombre) === nombre) {
+      const inicio = local + 30 + datos.readUInt16LE(local + 26) + datos.readUInt16LE(local + 28);
+      const bloque = datos.subarray(inicio, inicio + comprimido);
+      return metodo === 0 ? Buffer.from(bloque) : inflateRawSync(bloque, { maxOutputLength: Math.max(descomprimido, 1) });
+    }
+    p += 46 + largoNombre + largoExtra + largoComentario;
+  }
+  return null;
+}

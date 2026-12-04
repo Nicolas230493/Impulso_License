@@ -9,6 +9,8 @@ export class CargoDto {
   @IsString() @MaxLength(20) codigo: string;
   @IsString() @MaxLength(150) nombre: string;
   @IsEnum(TipoCargo) tipo: TipoCargo;
+  /** Código de cargo de la Res. 872/02 (3 dígitos), el que va en los informes IL. */
+  @IsOptional() @Matches(/^\d{3}$/, { message: 'El código de la Res. 872/02 tiene 3 dígitos' }) codigoOficial?: string;
   @IsOptional() @IsBoolean() activo?: boolean;
 }
 
@@ -22,6 +24,10 @@ export class CursoDto {
 export class EspacioDto {
   @IsString() @MaxLength(20) codigo: string;
   @IsString() @MaxLength(150) nombre: string;
+  /** Unidad curricular de un IES: carrera, año de la carrera y división ("3°2" = año 3, división 2). */
+  @IsOptional() @IsUUID() carreraId?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(6) anioCarrera?: number;
+  @IsOptional() @IsString() @MaxLength(10) division?: string;
   @IsOptional() @IsBoolean() activo?: boolean;
 }
 
@@ -37,13 +43,16 @@ export class DesignacionDto {
   @IsUUID() cargoId: string;
   @IsOptional() @IsUUID() cursoId?: string;
   @IsOptional() @IsUUID() espacioCurricularId?: string;
-  @IsEnum(Turno) turno: Turno;
+  @IsOptional() @IsEnum(Turno) turno?: Turno;
+  @IsOptional() @IsUUID() sedeId?: string;
   @IsIn(REVISTAS_647E, { message: 'Situación de revista inválida: use titular, interino, transitorio o suplente (Ley 647-E). "Provisional" no tiene licencias en el nomenclador.' })
   situacionRevista: SituacionRevista;
-  @IsOptional() @IsInt() @Min(1) @Max(60) horasCatedra?: number;
+  /** Horas cátedra de la designación (1 a 30, como en la planilla mensual). */
+  @IsOptional() @IsInt() @Min(1) @Max(30) horasCatedra?: number;
   @IsDateString() fechaDesde: string;
   @IsOptional() @IsDateString() fechaHasta?: string;
   @IsOptional() @IsString() @MaxLength(100) resolucion?: string;
+  @IsOptional() @IsString() @MaxLength(50) instrumentoNumero?: string;
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => HorarioDto) horarios?: HorarioDto[];
 }
 
@@ -56,4 +65,13 @@ export class BajaDesignacionDto {
 export class LicenciaAutomaticaDto {
   /** Designación del mismo docente que queda en licencia (2.11: ascenso de jerarquía o incompatibilidad por subrogancia). */
   @IsUUID() designacionAfectadaId: string;
+}
+
+export class PeriodoDesignacionDto {
+  @IsDateString() alta: string;
+  @IsOptional() @IsDateString() baja?: string;
+  @IsOptional() @IsString() @MaxLength(50) dispAlta?: string;
+  @IsOptional() @IsString() @MaxLength(50) dispBaja?: string;
+  @IsOptional() @IsString() @MaxLength(200) motivoBaja?: string;
+  @IsOptional() @IsBoolean() hastaPrimeraObligacion?: boolean;
 }

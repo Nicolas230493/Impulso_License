@@ -58,7 +58,7 @@ export const REVISTA: Record<SituacionRevista, string> = { TITULAR: 'Titular', I
 export const CATEGORIA: Record<CategoriaLicencia, string> = {
   SALUD: 'Salud', FAMILIAR: 'Familiar', ESTUDIO: 'Estudio', GREMIAL: 'Gremial', ADMINISTRATIVA: 'Administrativa', MATERNIDAD: 'Maternidad', OTRA: 'Otra',
 };
-export const ASISTENCIA: Record<EstadoAsistencia, string> = { PRESENTE: 'Presente', AUSENTE: 'Ausente', TARDANZA: 'Tardanza', LICENCIA: 'Licencia' };
+export const ASISTENCIA: Record<EstadoAsistencia, string> = { PRESENTE: 'Presente', AUSENTE: 'Ausente', TARDANZA: 'Tardanza', RETIRO: 'Retiro', PARO: 'Paro', LICENCIA: 'Licencia' };
 export const DIAS = ['', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 export const REGLA: Record<string, string> = {
   MAX_DIAS_POR_SOLICITUD: 'Máx. días por solicitud',
