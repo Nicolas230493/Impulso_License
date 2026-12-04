@@ -2,7 +2,10 @@
 // Todas las entidades de negocio están acotadas por institución (multi-institución).
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  // Motores para Windows y Linux (Mint/Ubuntu/Debian con OpenSSL 3) además del sistema actual: el cliente generado
+  // sirve en los dos aunque la carpeta se comparta entre sistemas.
+  binaryTargets = ["native", "windows", "debian-openssl-3.0.x"]
 }
 
 datasource db {

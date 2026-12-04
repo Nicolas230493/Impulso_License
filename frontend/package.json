@@ -2,6 +2,9 @@
   "name": "impulso-license-frontend",
   "private": true,
   "version": "0.1.0",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",

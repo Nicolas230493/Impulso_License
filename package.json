@@ -1,0 +1,12 @@
+{
+  "name": "impulso-license",
+  "private": true,
+  "description": "Comandos de la raíz: preparan y levantan backend y frontend igual en Linux y Windows. Sin dependencias propias.",
+  "scripts": {
+    "preparar": "node scripts/preparar.mjs",
+    "dev": "node scripts/dev.mjs"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  }
+}

@@ -3,10 +3,37 @@
 Sistema web de gestión integral de personal y licencias docentes (SPEC 01).
 Monorepo con **backend NestJS + Prisma + PostgreSQL** y **frontend React + Vite + Tailwind**.
 
-## Puesta en marcha (desarrollo)
+## Puesta en marcha rápida (Linux Mint o Windows 10)
 
-Requisitos: Node 20.12+ y Docker (Docker Desktop en Windows). Los comandos de abajo funcionan igual en Linux/macOS
-(bash) y en Windows (PowerShell o cmd); ninguno antepone `VARIABLE=valor`: la configuración va en los archivos `.env`.
+Requisitos: **Node 20.19+ o 22.12+** (recomendado 22 LTS, ver `.nvmrc`), **Docker** con `docker compose` y git.
+
+| | Linux Mint 21/22 (Ubuntu, Debian) | Windows 10/11 |
+|---|---|---|
+| Node | El de `apt` es viejo. Con [nvm](https://github.com/nvm-sh/nvm): `curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh \| bash`, abrir otra terminal y `nvm install 22` | Instalador LTS de https://nodejs.org o `winget install OpenJS.NodeJS.LTS` |
+| Docker | `sudo apt install docker.io docker-compose-v2`, después `sudo usermod -aG docker $USER` y cerrar sesión | [Docker Desktop](https://www.docker.com/products/docker-desktop/) (con WSL 2), abierto |
+
+Después, en los dos sistemas, desde la raíz del proyecto:
+
+```bash
+npm run preparar     # .env con secretos generados, dependencias, PostgreSQL + Redis, migraciones y datos de demo
+npm run dev          # API (http://localhost:3000/api) y web (http://localhost:5173) juntas; Ctrl+C detiene las dos
+```
+
+`npm run preparar` se puede repetir sin riesgo: no pisa archivos `.env` existentes y solo carga los datos de
+demostración si la base está vacía. Si falta algo (Node viejo, Docker apagado o sin permisos), dice qué hacer en ese
+sistema. Opciones: `-- --sin-docker` (solo `.env` y dependencias) y `-- --reinstalar` (fuerza `npm ci`).
+
+**Misma carpeta en los dos sistemas** (disco compartido en arranque dual): `node_modules` trae binarios distintos
+para Linux y para Windows (esbuild, rollup, tailwind, Prisma). Al cambiar de sistema, corra `npm run preparar`: detecta
+que las dependencias son del otro sistema y las reinstala; `npm run dev` avisa si se olvida. El cliente de Prisma ya
+incluye los motores de los dos sistemas. Lo más cómodo, si se puede, es un clon de git por sistema.
+
+Los finales de línea se normalizan a LF con `.gitattributes`, así que da igual el valor de `core.autocrlf` de cada máquina.
+
+## Puesta en marcha manual (desarrollo)
+
+Lo mismo que hace `npm run preparar`, paso a paso. Los comandos funcionan igual en Linux/macOS (bash) y en Windows
+(PowerShell o cmd); ninguno antepone `VARIABLE=valor`: la configuración va en los archivos `.env`.
 
 Para generar contraseñas y secretos (en cualquier sistema):
 

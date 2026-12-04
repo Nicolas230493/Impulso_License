@@ -59,6 +59,38 @@ jobs:
           npx --yes wait-on http-get://localhost:3000/api/auth/me --timeout 60000 || true
           npm run test:e2e
 
+  # El equipo trabaja en Linux Mint y en Windows 10: compilación y pruebas unitarias en los dos sistemas.
+  multiplataforma:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - run: node --check scripts/preparar.mjs && node --check scripts/dev.mjs
+      - run: npm ci --ignore-scripts
+        working-directory: backend
+      - run: npx prisma generate
+        working-directory: backend
+      - run: npx tsc --noEmit
+        working-directory: backend
+      - run: npm test
+        working-directory: backend
+      - run: npm ci --ignore-scripts
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
