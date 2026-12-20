@@ -492,6 +492,19 @@ export class ImportacionService {
       if (previa.loteId !== loteId || previa.tipo !== 'APLICACION' || previa.planHuella !== dto.planHuella) throw new ConflictException('Esa clave ya se usó para otra operación');
       return previa.estado === 'APLICANDO' ? this.continuarParcial(a, previa) : this.respuesta(a, previa);
     }
+    try {
+      return await this.aplicarNueva(a, loteId, dto);
+    } catch (e) {
+      // SPEC-005B: si la misma operación se confirmó mientras tanto (reintento tras un corte), se devuelve su recibo.
+      if (!(e instanceof ConflictException)) throw e;
+      const otra = await this.prisma.importacionAplicacion.findUnique({ where: { institucionId_clave: { institucionId: a.institucionId, clave: dto.clave } } });
+      if (otra && otra.loteId === loteId && otra.tipo === 'APLICACION' && otra.planHuella === dto.planHuella && otra.estado !== 'ERROR')
+        return otra.estado === 'APLICANDO' ? this.continuarParcial(a, otra) : this.respuesta(a, otra);
+      throw e;
+    }
+  }
+
+  private async aplicarNueva(a: Actor, loteId: string, dto: AplicacionImportacionDto) {
     const lote = await this.obtener(a, loteId);
     if (lote.legado) throw new ConflictException('Lote anterior a SPEC-005 (legado, sin mapeo ni recibos): vuelva a analizar la fuente');
     if (!['ANALIZADO', 'PARCIAL'].includes(lote.estado)) throw new ConflictException('La importación ya fue aplicada, compensada o descartada');
@@ -513,6 +526,9 @@ export class ImportacionService {
     try {
       id = await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'importacion:' + lote.id},0))`;
+        // SPEC-005B: un reintento con la misma clave que esperó el lock recupera la operación ya confirmada.
+        const ya = await this.mismaOperacion(tx, a, lote.id, dto);
+        if (ya) return ya.id;
         const actual = await tx.importacionLote.findUniqueOrThrow({ where: { id: lote.id } });
         if (actual.version !== lote.version || !['ANALIZADO', 'PARCIAL'].includes(actual.estado)) throw new ConflictException(PLAN_OBSOLETO);
         const ap = await tx.importacionAplicacion.create({ data: {
@@ -602,6 +618,8 @@ export class ImportacionService {
     try {
       ap = await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'importacion:' + lote.id},0))`;
+        const ya = await this.mismaOperacion(tx, a, lote.id, dto);
+        if (ya) return ya;
         const actual = await tx.importacionLote.findUniqueOrThrow({ where: { id: lote.id } });
         if (actual.version !== lote.version || !['ANALIZADO', 'PARCIAL'].includes(actual.estado)) throw new ConflictException(PLAN_OBSOLETO);
         await tx.importacionLote.update({ where: { id: lote.id }, data: { estado: 'APLICANDO', version: { increment: 1 } } });
@@ -619,7 +637,17 @@ export class ImportacionService {
       }
       throw e;
     }
-    return this.continuarParcial(a, ap);
+    return ap.estado === 'APLICANDO' ? this.continuarParcial(a, ap) : this.respuesta(a, ap);
+  }
+
+  /**
+   * SPEC-005B · Operación ya registrada con esta clave (leída bajo el lock del lote). Misma clave con otro lote, tipo o
+   * huella es un conflicto: nunca se devuelve el recibo de otra operación ni se repiten sus efectos.
+   */
+  private async mismaOperacion(tx: Tx, a: Actor, loteId: string, dto: AplicacionImportacionDto) {
+    const ya = await tx.importacionAplicacion.findUnique({ where: { institucionId_clave: { institucionId: a.institucionId, clave: dto.clave } } });
+    if (ya && (ya.loteId !== loteId || ya.tipo !== 'APLICACION' || ya.planHuella !== dto.planHuella)) throw new ConflictException('Esa clave ya se usó para otra operación');
+    return ya;
   }
 
   /** Procesa (o reanuda) una aplicación parcial: una transacción por fila, recibo CONFLICT para cada fila fallida. */
@@ -777,6 +805,9 @@ export class ImportacionService {
         const ap = await tx.importacionAplicacion.findFirst({ where: { id: aplicacionId, institucionId: a.institucionId } });
         if (!ap) throw new NotFoundException('Aplicación no encontrada');
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'importacion:' + ap.loteId},0))`;
+        // SPEC-005B: la misma clave que esperó el lock devuelve la compensación ya confirmada (sin repetirla).
+        const ya = await tx.importacionAplicacion.findUnique({ where: { institucionId_clave: { institucionId: a.institucionId, clave: dto.clave } } });
+        if (ya) { if (ya.compensaId !== aplicacionId) throw new ConflictException('Esa clave ya se usó para otra operación'); return ya.id; }
         // Orden de bloqueo canónico: docentes antes que la institución.
         const docentes = await tx.importacionCambio.findMany({ where: { aplicacionId, entidad: { in: ['docente', 'designacion'] } }, select: { entidad: true, entidadId: true } });
         const ids = new Set<string>();

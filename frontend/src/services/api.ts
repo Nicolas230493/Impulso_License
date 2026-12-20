@@ -40,8 +40,8 @@ api.interceptors.response.use(undefined, async (error: AxiosError) => {
 
 /** Extrae un mensaje legible (o la lista de errores de negocio) de una respuesta de error. */
 export function mensajesError(e: unknown): string[] {
-  const data = (e as AxiosError<{ message?: string | string[]; errores?: string[] }>)?.response?.data;
-  if (data?.errores?.length) return data.errores;
+  const data = (e as AxiosError<{ message?: string | string[]; errores?: (string | { fila?: number; error?: string })[] }>)?.response?.data;
+  if (data?.errores?.length) return data.errores.map((x) => (typeof x === 'string' ? x : `Fila ${x.fila ?? '?'}: ${x.error ?? 'error'}`));
   if (Array.isArray(data?.message)) return data.message;
   if (data?.message) return [data.message];
   return ['No se pudo completar la operación. Intente nuevamente.'];
