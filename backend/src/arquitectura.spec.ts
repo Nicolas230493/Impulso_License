@@ -33,6 +33,12 @@ const LEE_LICENCIAS = /solicitudLicencia\.(findMany|findFirst|findUnique|findUni
 /** Controladores que leen solicitudes pero no las devuelven, con la justificación. */
 const EXCEPCIONES: Record<string, string> = {
   'notificaciones.controller.ts': 'solo el cron de alertas lee solicitudes; las notificaciones no incluyen tipo ni motivo',
+  // SPEC-002: calendario.ts lee solicitudes solo para contar el impacto (id). Las obligaciones exponen id y número,
+  // nunca tipo ni motivo. Marcar el controlador anularía el motivo de las rectificaciones de asistencia.
+  'asistencias.controller.ts': 'el calendario solo cuenta solicitudes afectadas; las obligaciones devuelven id y número de licencia',
+  'instituciones.controller.ts': 'los feriados delegan en el calendario, que solo cuenta solicitudes afectadas',
+  // SPEC-003: el libro de saldos lee tipoLicencia.sensible para reservar el motivo (accesoCompleto), igual que recalcularSaldos.
+  'nomenclador.controller.ts': 'el libro de saldos reserva el motivo de tipos sensibles; marcarlo anularía el motivo de los saldos',
 };
 
 describe('arquitectura: @ExponeEntidad obligatorio (Fase 1)', () => {

@@ -1,3 +1,5 @@
+import { claseDe, registrarCaso } from '../../cargos/incidencias';
+import { fechaCivil, guardarPeriodo, bloquearDocente } from '../../cargos/vigencia';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { Prisma, SituacionRevista } from '@prisma/client';
@@ -8,7 +10,7 @@ import { Actor } from '../../../common/actor';
 import { hoy, parseFecha } from '../../../common/fechas';
 import { ZipInseguroError } from '../../../common/zip-seguro';
 import { normalizarDni } from '../normalizacion';
-import { analizarPlanilla, DesignacionImportada, DocenteExistente, ItemAnalizado } from './analisis';
+import { claveNombre, analizarPlanilla, DesignacionImportada, DocenteExistente, ItemAnalizado } from './analisis';
 import { leerPlanillaMensual, separarNombre, sinTildes } from './planilla-mensual';
 import { CargoConstancia, claveCarrera, ConstanciaLeida, interpretarConstancia, leerDocx } from './constancia';
 import { CorreccionItemDto } from '../secretaria.dto';
@@ -24,7 +26,7 @@ interface DatosConstancia { archivo: string; constancia: ConstanciaLeida | null;
 
 /**
  * Importación inicial desde la documentación de Secretaría (fase 1 del spec): planilla mensual y constancias.
- * Analizar no escribe datos: arma un lote con su cola de revisión. Aplicar crea lo que no tiene conflictos; los
+ * Analizar guarda el lote y las incidencias sin generar altas laborales. Aplicar crea lo que no tiene conflictos; los
  * conflictos quedan pendientes hasta corregirlos o descartarlos. Cada registro creado guarda el archivo de origen.
  */
 @Injectable()
@@ -73,17 +75,41 @@ export class ImportacionService {
     if (!leida.filas.length) throw new BadRequestException(leida.avisos[0] ?? 'La planilla no tiene filas de docentes');
     const carreras = await this.prisma.carrera.findMany({ where: { institucionId: a.institucionId }, select: { sigla: true } });
     const { items, resumen } = analizarPlanilla(leida.filas, { docentesPorDni: await this.contextoDocentes(a), carreras: new Set(carreras.map((c) => c.sigla.toUpperCase())) });
+    for(const item of items) {
+      for (const d of item.datos.designaciones) if (!d.existente && !d.fechaDesde) {
+        item.problemas.push(`Fila ${d.fila}: confirme el alta de ${d.unidad}`);
+        item.estado='CONFLICTO';
+      }
+    }
+    resumen.conflictos=items.filter(i=>i.estado==='CONFLICTO').length;
+    resumen.nuevos=items.filter(i=>i.estado==='NUEVO').length;
+    resumen.existentes=items.filter(i=>i.estado==='EXISTENTE').length;
+    resumen.designacionesNuevas=items.filter(i=>i.estado!=='CONFLICTO').reduce((n,i)=>n+i.datos.designaciones.filter(d=>!d.existente).length,0);
     return this.guardarLote(a, 'PLANILLA_MENSUAL', file.originalname, sha256, { ...resumen, encabezado: leida.encabezado }, items.map((i) => ({ ...i, datos: i.datos as unknown as Prisma.InputJsonValue })));
   }
 
   private async guardarLote(a: Actor, tipo: 'PLANILLA_MENSUAL' | 'CONSTANCIA_SERVICIOS', nombre: string, sha256: string, resumen: object,
     items: { fila: number; dni: string | null; estado: ItemAnalizado['estado'] | 'DESCARTADO'; problemas: string[]; datos: Prisma.InputJsonValue }[]) {
-    const lote = await this.prisma.importacionLote.create({
+    const lote = await this.prisma.$transaction(async tx=>{
+      const clave=[a.institucionId,tipo,sha256].join('/');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${clave},0))`;
+      const anterior=await tx.importacionLote.findFirst({where:{institucionId:a.institucionId,tipo,sha256},
+        orderBy:{createdAt:'desc'},select:{id:true}});
+      if(anterior) return anterior;
+      const creado=await tx.importacionLote.create({
+      include:{items:true},
       data: {
         institucionId: a.institucionId, tipo, archivoNombre: nombre.slice(0, 255), sha256, resumen: resumen as Prisma.InputJsonValue, creadoPorId: a.usuarioId,
         items: { create: items.map((i) => ({ fila: i.fila, dni: i.dni, estado: i.estado, problemas: i.problemas, datos: i.datos })) },
       },
     });
+      for(const [indice,fila] of creado.items.sort((x,y)=>x.fila-y.fila||String(x.dni).localeCompare(String(y.dni))).entries()) {
+        for(const clase of new Set(fila.problemas.map(claseDe))) {
+          await registrarCaso(tx,a,{clase,fuente:`${tipo}:${sha256}:${fila.fila}:${indice}`,itemId:fila.id});
+        }
+      }
+      return creado;
+    },{timeout:30000});
     await this.auditoria.registrar(a, 'ANALIZAR_IMPORTACION', 'importacion', lote.id, null, { tipo, archivo: nombre, resumen });
     return this.obtener(a, lote.id);
   }
@@ -102,7 +128,7 @@ export class ImportacionService {
       const k = claveCarrera(texto);
       const sigla = texto.trim().toUpperCase();
       return carreras.find((c) => c.sigla.toUpperCase() === sigla || claveCarrera(c.nombre) === k)?.sigla
-        ?? carreras.find((c) => k.length > 8 && (claveCarrera(c.nombre).includes(k) || k.includes(claveCarrera(c.nombre))))?.sigla ?? null;
+        ?? null;
     };
     const items: Parameters<ImportacionService['guardarLote']>[5] = [];
     let ignorados = 0;
@@ -125,11 +151,11 @@ export class ImportacionService {
         return;
       }
       const problemas = [...c.problemas, ...c.cargos.flatMap((x, n) => x.problemas.map((p) => `Cargo ${n + 1} (${x.texto.slice(0, 40)}): ${p}`))];
+      if(!c.apellidoNombre?.trim()) problemas.push('Falta identificar el nombre del titular del DNI');
+      if(c.cargos.some(x=>x.horas!==null&&(x.horas<1||x.horas>30))) problemas.push('Horas sin acreditar');
       const docente = c.dni ? porDni.get(c.dni) : undefined;
       if (docente && c.apellidoNombre) {
-        const clave = (s: string) => sinTildes(s).replace(/[^a-z ]/g, ' ').split(/\s+/).filter((w) => w.length > 2);
-        const leido = clave(c.apellidoNombre), cargado = clave(`${docente.apellido} ${docente.nombre}`);
-        if (!leido.some((w) => cargado.includes(w))) problemas.push(`El DNI ${c.dni} está cargado como ${docente.apellido}, ${docente.nombre} y la constancia dice ${c.apellidoNombre}`);
+        if (claveNombre(c.apellidoNombre)!==claveNombre(`${docente.apellido} ${docente.nombre}`)) problemas.push(`El DNI ${c.dni} está cargado como ${docente.apellido}, ${docente.nombre} y la constancia dice ${c.apellidoNombre}`);
       }
       const mapa: Record<string, string | null> = {};
       for (const x of c.cargos) if (x.carreraTexto) {
@@ -156,9 +182,14 @@ export class ImportacionService {
     const item = lote.items.find((i) => i.id === itemId);
     if (!item) throw new NotFoundException('Ítem no encontrado');
     if (['APLICADO', 'DESCARTADO'].includes(item.estado)) throw new ConflictException('El ítem ya fue procesado');
+    if(dto.version!==undefined && dto.version!==item.version) throw new ConflictException('Actualice la fila antes de corregirla');
+    if(!dto.evidencia?.trim()) throw new BadRequestException('Indique la evidencia de la corrección o del descarte');
     if (dto.descartar) {
-      await this.prisma.importacionItem.update({ where: { id: itemId }, data: { estado: 'DESCARTADO' } });
-      await this.auditoria.registrar(a, 'DESCARTAR_ITEM_IMPORTACION', 'importacion', loteId, item, { item: itemId });
+      await this.prisma.$transaction(async tx=>{
+        const r=await tx.importacionItem.updateMany({where:{id:itemId,version:item.version},data:{estado:'DESCARTADO'}});
+        if(!r.count) throw new ConflictException('La fila cambió durante la revisión');
+        await this.auditoria.registrar(a,'DESCARTAR_ITEM_IMPORTACION','importacion',loteId,null,{item:itemId,evidencia:dto.evidencia},tx);
+      });
       return this.obtener(a, loteId);
     }
     const datos = item.datos as Record<string, unknown>;
@@ -176,12 +207,26 @@ export class ImportacionService {
       if (dto.apellido) (datos.constancia as ConstanciaLeida).apellidoNombre = `${dto.apellido.trim()}, ${dto.nombre?.trim() ?? ''}`;
     }
     // Revalidación: el DNI no puede quedar repetido dentro del lote ni chocar con otro docente con otro nombre.
-    const problemas: string[] = [];
+    const problemas = item.problemas.filter(p=>!(/confirme el alta/i.test(p) ||
+      (dto.dni && /DNI/.test(p) && !/nombres distintos|también con/.test(p))));
     if (!dni) problemas.push('Falta el DNI');
     if (dni && lote.items.some((i) => i.id !== itemId && i.dni === dni && !['DESCARTADO'].includes(i.estado))) problemas.push(`El DNI ${dni} ya está en otro ítem del lote`);
     const docente = dni ? await this.prisma.docente.findFirst({ where: { institucionId: a.institucionId, dni } }) : null;
+    const nombre=lote.tipo==='PLANILLA_MENSUAL' ? [datos.apellido,datos.nombre].join(' ') :
+      (datos.constancia as ConstanciaLeida|null)?.apellidoNombre;
+    if(!nombre?.trim() || docente && claveNombre(nombre)!==claveNombre(docente.apellido+' '+docente.nombre))
+      problemas.push('Identidad no confirmada para el DNI');
+    if (datos.docenteId && datos.docenteId!==docente?.id)
+      throw new ConflictException('Cambio de agente. Vuelva a analizar la fuente corregida');
     const designaciones = (datos.designaciones as DesignacionImportada[] | undefined) ?? [];
+    if (dto.altaConfirmada) {
+      const pendientes=designaciones.filter(d=>!d.existente&&!d.fechaDesde&&d.fila===dto.filaAlta);
+      if(pendientes.length!==1) throw new BadRequestException('Seleccione una fila pendiente sin ambigüedad');
+      fechaCivil(dto.altaConfirmada);
+      pendientes[0].fechaDesde=dto.altaConfirmada;
+    }
     for (const d of designaciones) {
+      if (!d.existente&&!d.fechaDesde) problemas.push(`Fila ${d.fila}: confirme el alta de ${d.unidad}`);
       if (!d.revista) problemas.push(`Fila ${d.fila}: situación de revista no reconocida (corríjala en la planilla o descarte el ítem)`);
       if (d.seccion === 'HORAS' && (!d.horas || d.horas < 1 || d.horas > 30)) problemas.push(`Fila ${d.fila}: horas cátedra fuera de rango`);
     }
@@ -193,8 +238,13 @@ export class ImportacionService {
     }
     datos.docenteId = docente?.id;
     const estado = problemas.length ? 'CONFLICTO' : docente ? 'EXISTENTE' : 'NUEVO';
-    await this.prisma.importacionItem.update({ where: { id: itemId }, data: { dni, datos: datos as Prisma.InputJsonValue, estado, problemas } });
-    await this.auditoria.registrar(a, 'CORREGIR_ITEM_IMPORTACION', 'importacion', loteId, { item: itemId, dni: item.dni }, { item: itemId, dni, estado });
+    await this.prisma.$transaction(async tx=>{
+      const r=await tx.importacionItem.updateMany({where:{id:itemId,version:item.version},
+        data:{dni,datos:datos as Prisma.InputJsonValue,estado,problemas:[...new Set(problemas)]}});
+      if(!r.count) throw new ConflictException('La fila cambió durante la revisión');
+      await this.auditoria.registrar(a,'CORREGIR_ITEM_IMPORTACION','importacion',loteId,{item:itemId,dni:item.dni},
+        {item:itemId,dni,estado,evidencia:dto.evidencia,filaAlta:dto.filaAlta,altaConfirmada:dto.altaConfirmada},tx);
+    });
     return this.obtener(a, loteId);
   }
 
@@ -204,20 +254,30 @@ export class ImportacionService {
     const lote = await this.obtener(a, loteId);
     if (lote.estado !== 'ANALIZADO') throw new ConflictException('La importación ya fue aplicada o descartada');
     const pendientes = lote.items.filter((i) => i.estado === 'NUEVO' || i.estado === 'EXISTENTE');
-    const fechaBase = hoy();
+
     const errores: { fila: number; error: string }[] = [];
     let aplicados = 0;
     for (const item of pendientes) {
       try {
         await this.prisma.$transaction(async (tx) => {
+          // Bloquear y comprobar la versión sin cerrar la fila antes de conocer su entidad.
+          const tomada=await tx.importacionItem.updateMany({where:{id:item.id,estado:item.estado,version:item.version},data:{estado:item.estado}});
+          if(!tomada.count)throw new ConflictException('La fila ya fue procesada');
           const entidadId = lote.tipo === 'PLANILLA_MENSUAL'
-            ? await this.aplicarPlanilla(tx, a, item.dni!, item.datos as unknown as ItemAnalizado['datos'], lote.archivoNombre, fechaBase)
+            ? await this.aplicarPlanilla(tx, a, item.dni!, item.datos as unknown as ItemAnalizado['datos'], lote.archivoNombre)
             : await this.aplicarConstancia(tx, a, item.dni!, item.datos as unknown as DatosConstancia);
           await tx.importacionItem.update({ where: { id: item.id }, data: { estado: 'APLICADO', entidadId } });
         });
         aplicados++;
       } catch (e) {
-        errores.push({ fila: item.fila, error: (e as Error).message.slice(0, 300) });
+        if(e instanceof ConflictException && !e.message.includes('ya fue procesada')){
+          await this.prisma.$transaction(async tx=>{
+            const r=await tx.importacionItem.updateMany({where:{id:item.id,version:item.version,estado:item.estado},
+              data:{estado:'CONFLICTO',problemas:{push:e.message}}});
+            if(r.count) await registrarCaso(tx,a,{itemId:item.id,fuente:'item:'+item.id,clase:claseDe(e.message)});
+          });
+        }
+        errores.push({ fila: item.fila, error: e instanceof BadRequestException || e instanceof ConflictException ? e.message : "Revise vigencias, horas y referencias de la fila" });
       }
     }
     const restantes = await this.prisma.importacionItem.count({ where: { loteId, estado: { in: ['NUEVO', 'EXISTENTE', 'CONFLICTO'] } } });
@@ -240,7 +300,8 @@ export class ImportacionService {
   private async docente(tx: Tx, a: Actor, dni: string, apellido: string, nombre: string, fechaIngreso: Date, origen: string) {
     const existente = await tx.docente.findFirst({ where: { institucionId: a.institucionId, dni } });
     if (existente) {
-      if (fechaIngreso < existente.fechaIngreso) await tx.docente.update({ where: { id: existente.id }, data: { fechaIngreso } });
+      if (claveNombre(existente.apellido+' '+existente.nombre)!==claveNombre(apellido+' '+nombre))
+        throw new ConflictException('La identidad cambió. Revise la fila');
       return existente;
     }
     const legajoOcupado = await tx.docente.findFirst({ where: { institucionId: a.institucionId, legajo: dni } });
@@ -269,7 +330,7 @@ export class ImportacionService {
     }
     const cargos = await tx.cargo.findMany({ where: { institucionId: a.institucionId, tipo: 'CARGO' } });
     const k = sinTildes(d.unidad);
-    const hit = cargos.find((c) => sinTildes(c.nombre) === k) ?? cargos.find((c) => sinTildes(c.nombre).startsWith(k.slice(0, 6)));
+    const hit = cargos.find((c) => sinTildes(c.nombre) === k);
     if (hit) return hit;
     return tx.cargo.create({ data: { institucionId: a.institucionId, codigo: await this.codigoLibre(tx, a, 'cargo', k), nombre: d.unidad, tipo: 'CARGO' } });
   }
@@ -296,22 +357,31 @@ export class ImportacionService {
     return tx.espacioCurricular.create({ data: { institucionId: a.institucionId, codigo, nombre, carreraId, anioCarrera: anio, division } });
   }
 
-  private async aplicarPlanilla(tx: Tx, a: Actor, dni: string, datos: ItemAnalizado['datos'], origen: string, fechaBase: Date) {
+  private async aplicarPlanilla(tx: Tx, a: Actor, dni: string, datos: ItemAnalizado['datos'], origen: string) {
     const nuevas = datos.designaciones.filter((d) => !d.existente);
     const fechas = nuevas.map((d) => d.fechaDesde).filter((f): f is string => !!f).sort();
-    const docente = await this.docente(tx, a, dni, datos.apellido, datos.nombre, fechas[0] ? parseFecha(fechas[0]) : fechaBase, origen);
+    if(!nuevas.length && datos.docenteId)
+      return (await tx.docente.findFirstOrThrow({where:{id:datos.docenteId,institucionId:a.institucionId,dni}})).id;
+    if(!fechas.length || fechas.length!==nuevas.length) throw new ConflictException('Faltan fechas de alta');
+    const docente = await this.docente(tx,a,dni,datos.apellido,datos.nombre,fechaCivil(fechas[0]),origen);
+    await bloquearDocente(tx,a,docente.id);
     for (const d of nuevas) {
       const carrera = await this.carrera(tx, a, d.carrera);
       const cargo = await this.cargo(tx, a, d);
       const espacio = d.seccion === 'HORAS' ? await this.espacio(tx, a, d.unidad, carrera?.id ?? null, d.anio, d.division, carrera?.sigla ?? null) : null;
-      const fechaDesde = d.fechaDesde ? parseFecha(d.fechaDesde) : fechaBase;
+      if (!d.fechaDesde) throw new BadRequestException('Confirme la fecha de alta antes de aplicar');
+      const fechaDesde = fechaCivil(d.fechaDesde);
+      if(await tx.designacion.findFirst({where:{docenteId:docente.id,cargoId:cargo.id,espacioCurricularId:espacio?.id??null,
+        periodos:{some:{OR:[{baja:null},{baja:{gte:fechaDesde}}]}}}}))
+        throw new ConflictException('Posible asignación duplicada. Revise el historial');
       const g = await tx.designacion.create({
         data: {
           docenteId: docente.id, cargoId: cargo.id, espacioCurricularId: espacio?.id, situacionRevista: d.revista as SituacionRevista,
           horasCatedra: d.seccion === 'HORAS' ? d.horas : null, fechaDesde, resolucion: d.disposicion || null, instrumentoNumero: d.numeroDisposicion,
-          periodos: { create: { alta: fechaDesde, dispAlta: d.numeroDisposicion ?? (d.disposicion || null), origen } },
+
         },
       });
+      await guardarPeriodo(tx,this.auditoria,a,g,{alta:fechaDesde,baja:null,revista:g.situacionRevista,horas:g.horasCatedra,dispAlta:g.instrumentoNumero??g.resolucion,origen});
       await this.auditoria.registrar(a, 'IMPORTAR', 'designacion', g.id, null, { docente: docente.id, origen, fila: d.fila }, tx);
     }
     return docente.id;
@@ -321,25 +391,33 @@ export class ImportacionService {
     const c = datos.constancia!;
     const altas = c.cargos.flatMap((x) => x.periodos.map((p) => p.alta)).sort();
     const nombre = separarNombre(c.apellidoNombre ?? '');
-    const docente = await this.docente(tx, a, dni, nombre.apellido, nombre.nombre, altas[0] ? parseFecha(altas[0]) : hoy(), datos.archivo);
+    if(!altas.length) throw new ConflictException('Faltan fechas de alta');
+    const docente = await this.docente(tx,a,dni,nombre.apellido,nombre.nombre,fechaCivil(altas[0]),datos.archivo);
+    await bloquearDocente(tx,a,docente.id);
     const existentes = await tx.designacion.findMany({ where: { docenteId: docente.id }, include: { espacio: true, cargo: true, periodos: true } });
     for (const cargo of c.cargos) {
       if (!cargo.periodos.length || !cargo.revista) continue;
       const sigla = cargo.carreraTexto ? datos.carreras[cargo.carreraTexto] ?? null : null;
       const carrera = await this.carrera(tx, a, sigla);
-      const coincide = existentes.find((d) =>
-        d.situacionRevista === cargo.revista &&
+      const candidatas = existentes.filter((d) =>
+        d.periodos.some(p=>p.revista===cargo.revista) &&
         sinTildes(d.espacio?.nombre ?? d.cargo.nombre) === sinTildes(cargo.materia) &&
         (d.espacio?.carreraId ?? null) === (carrera?.id ?? null));
+      if (candidatas.length>1) throw new ConflictException('Hay varias designaciones posibles. Concilie la constancia');
+      const coincide=candidatas[0];
       const designacion = coincide ?? await this.crearDesdeConstancia(tx, a, docente.id, cargo, carrera, datos.archivo);
       const yaCargadas = new Set((coincide?.periodos ?? []).map((p) => p.alta.toISOString().slice(0, 10)));
       for (const p of cargo.periodos) {
-        if (yaCargadas.has(p.alta)) continue;
-        await tx.periodoDesignacion.create({
-          data: {
-            designacionId: designacion.id, alta: parseFecha(p.alta), baja: p.baja ? parseFecha(p.baja) : null, dispAlta: p.dispAlta, dispBaja: p.dispBaja,
+        if (yaCargadas.has(p.alta)) {
+          const previa=coincide.periodos.find(x=>x.alta.toISOString().slice(0,10)===p.alta)!;
+          if ((previa.baja?.toISOString().slice(0,10)??null)!==(p.baja??null) || previa.horas!==cargo.horas || previa.revista!==cargo.revista ||
+              (p.dispAlta && p.dispAlta!==previa.dispAlta) || (p.dispBaja && p.dispBaja!==previa.dispBaja))
+            throw new ConflictException('Período existente con atributos diferentes. Requiere conciliación');
+          continue;
+        }
+        await guardarPeriodo(tx,this.auditoria,a,designacion,{
+            revista:cargo.revista, horas:cargo.horas, alta: parseFecha(p.alta), baja: p.baja ? parseFecha(p.baja) : null, dispAlta: p.dispAlta, dispBaja: p.dispBaja,
             hastaPrimeraObligacion: p.hastaPrimeraObligacion, origen: datos.archivo,
-          },
         });
       }
     }
@@ -354,7 +432,7 @@ export class ImportacionService {
     const abierta = !ultimo.baja || ultimo.baja >= hoy().toISOString().slice(0, 10);
     const d = await tx.designacion.create({
       data: {
-        docenteId, cargoId: cargo.id, espacioCurricularId: espacio?.id, situacionRevista: c.revista!, horasCatedra: esHoras ? Math.min(30, Math.max(1, c.horas!)) : null,
+        docenteId, cargoId: cargo.id, espacioCurricularId: espacio?.id, situacionRevista: c.revista!, horasCatedra: esHoras ? c.horas : null,
         fechaDesde: parseFecha(primero.alta), fechaHasta: ultimo.baja ? parseFecha(ultimo.baja) : null, activa: abierta, resolucion: primero.dispAlta, instrumentoNumero: primero.dispAlta,
       },
     });

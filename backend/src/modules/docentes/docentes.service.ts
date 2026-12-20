@@ -1,3 +1,4 @@
+import { semanal } from '../asistencias/horario';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -9,7 +10,7 @@ import { hoy, parseFecha } from '../../common/fechas';
 import { normalizarCuil } from '../../common/validadores';
 import { paginar, resultadoPaginado } from '../../common/paginacion.dto';
 import { redact } from '../../common/sensitive/sensitive-data.policy';
-import { avisoHoras } from '../cargos/cargos.service';
+import { alCorte, carga, vigenteEn } from '../cargos/vigencia';
 import { ActualizarDocenteDto, CrearDocenteDto, DocumentoPersonalDto, FiltroDocentesDto } from './docentes.dto';
 
 const ESTADOS_EN_CURSO = ['AUTORIZADA'] as const;
@@ -38,7 +39,7 @@ export class DocentesService {
         orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }],
         ...paginar(f),
         include: {
-          _count: { select: { designaciones: { where: { activa: true } } } },
+          _count: { select: { designaciones: { where: { periodos:{some:vigenteEn(hoy())} } } } },
           solicitudes: { where: { estado: { in: [...ESTADOS_EN_CURSO] }, fechaDesde: { lte: h }, fechaHasta: { gte: h } }, select: { id: true, fechaHasta: true } },
         },
       }),
@@ -63,7 +64,7 @@ export class DocentesService {
           orderBy: [{ activa: 'desc' }, { fechaDesde: 'desc' }],
           include: {
             cargo: true, curso: true, espacio: { include: { carrera: { select: { id: true, sigla: true, nombre: true } } } }, sede: true,
-            periodos: { orderBy: { alta: 'asc' } }, horarios: { orderBy: [{ diaSemana: 'asc' }, { horaDesde: 'asc' }] },
+            periodos: { orderBy: { alta: 'asc' } }, ediciones:true, horarios: { orderBy: [{ diaSemana: 'asc' }, { horaDesde: 'asc' }] },
           },
         },
         usuario: { select: { id: true, email: true, activo: true } },
@@ -71,13 +72,15 @@ export class DocentesService {
     });
     if (!d) throw new NotFoundException('Docente no encontrado');
     const puedeSensibles = tienePermiso(actor, P.DATOS_SENSIBLES_VER) || actor.docenteId === id;
-    const horasCatedra = d.designaciones.filter((x) => x.activa).reduce((t, x) => t + (x.horasCatedra ?? 0), 0);
+    const corte=hoy();
+    d.designaciones=d.designaciones.map(g=>semanal(alCorte(g,corte),corte));
+    const {maximo:horasCatedra,avisos}=await carga(this.prisma,id,corte,corte);
     return {
       ...d,
       documentos: d.documentos.filter((doc) => !doc.archivo.confidencial || puedeSensibles),
       domicilio: d.domicilios[0] ?? null,
       horasCatedraActivas: horasCatedra,
-      avisos: avisoHoras(horasCatedra),
+      avisos,
     };
   }
 

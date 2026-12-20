@@ -1,3 +1,6 @@
+import { acreditarDecision, proyectar } from '../cargos/tramos';
+import { bloquearDocente } from '../cargos/vigencia';
+import { alCorte, cruza } from '../cargos/vigencia';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { EstadoSolicitud, Prisma, SituacionRevista, SolicitudLicencia } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -14,7 +17,7 @@ import {
 } from './reglas-negocio';
 import { ActualizarSolicitudDto, CrearSolicitudDto, ExcepcionDto, FiltroSolicitudesDto, ReincorporacionDto, VarianteDesignacionDto } from './solicitudes.dto';
 import { ReglasLicenciaService, reglaVigente, ResultadoSolicitud } from '../nomenclador/reglas-licencia.service';
-import { diasConHorario, noLaborables } from '../nomenclador/calendario.service';
+import { eventos, paraLicencia } from '../asistencias/calendario';
 import { fechaFinPorDias } from '../nomenclador/calculo';
 import { accesoCompleto } from '../../common/sensitive/sensitive-data.policy';
 import { resolverVariantes } from './variantes';
@@ -22,6 +25,8 @@ import { DisposicionesService } from './disposiciones.service';
 import { etiquetasTramite } from '../secretaria/tramite';
 import { claveDesdeHex, descifrarTexto } from '../../common/cifrado';
 import { entorno } from '../../config/entorno';
+import { asentarSaldo } from './saldos';
+import { claveMes, diasPorMes, intervaloEfectivo } from '../cierres/periodo';
 
 type Tx = Prisma.TransactionClient;
 
@@ -30,6 +35,7 @@ export const MENSAJE_CONFLICTO = 'La solicitud cambió; recargue';
 export const ESTADOS_EN_TRAMITE: EstadoSolicitud[] = ['BORRADOR', 'PENDIENTE', 'EN_REVISION', 'OBSERVADA', 'PENDIENTE_DICTAMEN', 'ELEVADA'];
 
 const INCLUDE_DETALLE = {
+  coberturaAprobada: { select: { datos:true, fecha:true } },
   docente: { select: { id: true, legajo: true, apellido: true, nombre: true, dni: true, fechaIngreso: true } },
   tipoLicencia: { include: { regimen: { select: { id: true, codigo: true, nombre: true } }, reglas: true } },
   designaciones: {
@@ -55,6 +61,11 @@ const INCLUDE_DETALLE = {
 } satisfies Prisma.SolicitudLicenciaInclude;
 
 /** Tramos de haberes como JSON (o NULL en la base). */
+/** Variante y regla evaluada por designación: la regla queda congelada con la solicitud (SPEC-003, L01). */
+const conRegla = (plan: { asignadas: { designacionId: string; varianteId: string; revista: string }[]; evaluacion: ResultadoSolicitud }) =>
+  plan.asignadas.map((x) => ({ designacionId: x.designacionId, varianteId: x.varianteId, revista: x.revista as SituacionRevista,
+    reglaId: plan.evaluacion.porDesignacion.find((d) => d.designacionId === x.designacionId)?.reglaId }));
+
 const jsonTramos = (t: { dias: number; pct: number }[] | null) => (t ? (t.map((x) => ({ ...x })) as Prisma.InputJsonValue) : Prisma.DbNull);
 
 /** Quien recibió la solicitud para revisión: la última transición PENDIENTE → EN_REVISION. */
@@ -168,6 +179,8 @@ export class SolicitudesService {
     const verFamiliar = accesoCompleto(a, s.docenteId) && !!this.clave;
     return {
       ...s,
+      coberturaLaboral: await proyectar(this.prisma,s),
+      revisionPendiente: !!await this.prisma.incidencia.count({where:{solicitudId:s.id,institucionId:a.institucionId,estado:{in:['PENDIENTE','EN_REVISION']}}}),
       reconocimientos: s.reconocimientos.map(({ familiarCifrado, ...r }) => ({
         ...r, familiar: familiarCifrado && verFamiliar ? JSON.parse(descifrarTexto(familiarCifrado, this.clave!)) : familiarCifrado ? 'reservado' : null,
       })),
@@ -238,6 +251,63 @@ export class SolicitudesService {
     return h?.usuarioId ?? null;
   }
 
+  // ───────────── SPEC-003: simulación y conflictos (solo lectura) ─────────────
+
+  private async visible(a: Actor, id: string) {
+    const s = await this.prisma.solicitudLicencia.findFirst({ where: { AND: [{ id }, this.filtroVisibilidad(a)] },
+      include: { designaciones: { include: { regla: { select: { id: true, version: true, vigenciaDesde: true } } } }, tipoLicencia: { select: { sensible: true } },
+        reincorporacion: { select: { fechaEfectiva: true } } } });
+    if (!s) throw new NotFoundException('Solicitud no encontrada');
+    return s;
+  }
+
+  /** Desglose sin efectos: regla aplicada (congelada o vigente), días por unidad, incidencia civil por mes y saldo asentado. */
+  async simulacion(a: Actor, id: string) {
+    const s = await this.visible(a, id);
+    const reservado = s.tipoLicencia.sensible && !accesoCompleto(a, s.docenteId);
+    const evaluacion = s.motivoId && !reservado ? await this.evaluarExistente(this.prisma, a, s) : null;
+    const efectivo = intervaloEfectivo(s, s.reincorporacion?.fechaEfectiva);
+    const movimientos = await this.prisma.movimientoSaldoLicencia.findMany({ where: { solicitudId: s.id }, orderBy: { creado: 'asc' },
+      select: { tipo: true, dias: true, unidad: true, fecha: true, clave: true, creado: true } });
+    return {
+      solicitud: { id: s.id, numero: s.numero, estado: s.estado, version: s.version, fechaDesde: s.fechaDesde, fechaHasta: s.fechaHasta, diasComputados: s.diasComputados },
+      reglas: s.designaciones.map((d) => ({ designacionId: d.designacionId, congelada: !!d.reglaId, version: d.regla?.version ?? null,
+        vigenciaDesde: d.regla?.vigenciaDesde ?? null })),
+      evaluacion,
+      periodos: {
+        solicitado: { desde: s.fechaDesde, hasta: s.fechaHasta },
+        efectivo,
+        mesInicioIL: claveMes(s.fechaDesde.getUTCFullYear(), s.fechaDesde.getUTCMonth() + 1),
+        // Efectiva: lo que realmente ocupa; en trámite: lo pedido (para anticipar los meses alcanzados).
+        incidenciaCivil: diasPorMes(efectivo?.desde ?? s.fechaDesde, efectivo?.hasta ?? s.fechaHasta),
+      },
+      saldo: { neto: movimientos.reduce((n, m) => n + m.dias, 0), movimientos },
+      reservado,
+    };
+  }
+
+  /** Superposiciones (en trámite ≠ autorizadas), casos de revisión abiertos, cobertura laboral y meses cerrados alcanzados. */
+  async conflictos(a: Actor, id: string) {
+    const s = await this.visible(a, id);
+    const ids = s.designaciones.map((d) => d.designacionId);
+    const otras = await this.prisma.solicitudLicencia.findMany({
+      where: { institucionId: s.institucionId, docenteId: s.docenteId, id: { not: s.id }, estado: { in: ESTADOS_VIGENTES },
+        fechaDesde: { lte: s.fechaHasta }, fechaHasta: { gte: s.fechaDesde }, designaciones: { some: { designacionId: { in: ids } } } },
+      select: { id: true, numero: true, estado: true, fechaDesde: true, fechaHasta: true },
+    });
+    const incidencias = await this.prisma.incidencia.findMany({ where: { institucionId: s.institucionId, solicitudId: s.id, estado: { in: ['PENDIENTE', 'EN_REVISION'] } },
+      select: { id: true, clase: true, estado: true } });
+    const cobertura = await proyectar(this.prisma, s);
+    const cerrados = await this.prisma.cierreMensual.findMany({ where: { institucionId: s.institucionId, estado: 'CERRADO' }, select: { anio: true, mes: true } });
+    const meses = new Set(diasPorMes(s.fechaDesde, s.fechaHasta).map((x) => x.mes));
+    return {
+      superposiciones: otras.map((o) => ({ ...o, definitiva: ['AUTORIZADA', 'FINALIZADA', 'INTERRUMPIDA', 'CANCELADA_CESE'].includes(o.estado) })),
+      incidencias,
+      coberturaPendiente: !cobertura.length || cobertura.some((d) => d.requiereRevision),
+      mesesCerrados: cerrados.map((c) => claveMes(c.anio, c.mes)).filter((m) => meses.has(m)).sort(),
+    };
+  }
+
   // ───────────── Alta y edición ─────────────
 
   private async datosDerivados(tx: Tx, a: Actor, docenteId: string, tipoLicenciaId: string, designacionIds: string[], desde: Date, hasta: Date) {
@@ -245,10 +315,10 @@ export class SolicitudesService {
     if (errores.length) throw new BadRequestException(errores);
     const tipo = await tx.tipoLicencia.findFirst({ where: { id: tipoLicenciaId, regimen: { institucionId: a.institucionId } } });
     if (!tipo) throw new BadRequestException('Tipo de licencia inexistente');
-    const designaciones = await tx.designacion.findMany({ where: { id: { in: designacionIds }, docenteId } });
+    const designaciones = await tx.designacion.findMany({ where: { id: { in: designacionIds }, docenteId },include:{ediciones:true,horarios:true} });
     if (designaciones.length !== designacionIds.length) throw new BadRequestException('Alguna designación no pertenece al docente');
     const feriados = tipo.formaComputo === 'DIAS_HABILES'
-      ? (await tx.feriado.findMany({ where: { institucionId: a.institucionId, fecha: { gte: desde, lte: hasta } } })).map((f) => f.fecha)
+      ? [...paraLicencia(await eventos(tx,a.institucionId,desde,hasta),desde,hasta,designaciones,'HABILES').noLaborables].map(x=>parseFecha(x))
       : [];
     return { tipo, diasComputados: computarDias(tipo.formaComputo, desde, hasta, feriados) };
   }
@@ -285,7 +355,8 @@ export class SolicitudesService {
     if (!reglaRef) throw new UnprocessableEntityException(`El motivo ${motivo.codigo} no tiene reglas vigentes al ${formatoISO(p.desde)}`);
     if (origen === 'SOLICITUD' && reglaRef.regla.origen === 'AUTOMATICA') throw new BadRequestException('Esta licencia se genera automáticamente desde la designación');
 
-    const designaciones = await db.designacion.findMany({ where: { docenteId: p.docenteId, docente: { institucionId: a.institucionId } } });
+    const designaciones = (await db.designacion.findMany({where:{docenteId:p.docenteId,docente:{institucionId:a.institucionId}},include:{periodos:true}}))
+      .map(d=>alCorte(d,p.desde,p.hasta));
     let ids = [...new Set(p.designacionIds)];
     if (reglaRef.regla.alcanceCargos === 'TODOS') {
       // Salud simultánea (arts. 331 y 340): se incluyen todas las designaciones vigentes en el período.
@@ -309,8 +380,9 @@ export class SolicitudesService {
   }
 
   /** Evalúa una solicitud ya guardada con sus variantes (sin contarse a sí misma). */
-  async evaluarExistente(db: Tx | PrismaService, a: Actor, s: SolicitudLicencia & { designaciones: { designacionId: string; varianteId: string | null }[] }) {
+  async evaluarExistente(db: Tx | PrismaService, a: Actor, s: SolicitudLicencia & { designaciones: { designacionId: string; varianteId: string | null; reglaId?: string | null }[] }) {
     return this.reglas.evaluar(a, {
+      reglas: s.designaciones.filter((d) => d.reglaId).map((d) => ({ designacionId: d.designacionId, reglaId: d.reglaId! })),
       docenteId: s.docenteId, designacionIds: s.designaciones.map((d) => d.designacionId),
       variantes: s.designaciones.filter((d) => d.varianteId).map((d) => ({ designacionId: d.designacionId, varianteId: d.varianteId! })),
       desde: formatoISO(s.fechaDesde), hasta: formatoISO(s.fechaHasta), fechaEvento: s.fechaEvento ? formatoISO(s.fechaEvento) : undefined,
@@ -342,7 +414,7 @@ export class SolicitudesService {
     const desde = parseFecha(dto.fechaDesde), hasta = parseFecha(dto.fechaHasta);
     const ejecutar = async (tx: Tx) => {
       let datos: Prisma.SolicitudLicenciaUncheckedCreateInput;
-      let designaciones: { designacionId: string; varianteId?: string; revista?: SituacionRevista }[];
+      let designaciones: { designacionId: string; varianteId?: string; revista?: SituacionRevista; reglaId?: string }[];
       let evaluacion: ResultadoSolicitud | null = null;
       if (dto.motivoId) {
         const plan = await this.planNomenclador(tx, a, {
@@ -358,7 +430,7 @@ export class SolicitudesService {
           fechaEvento: dto.fechaEvento ? parseFecha(dto.fechaEvento) : null, ampliaciones: dto.ampliaciones ?? [],
           canalIngreso, avisoEn: dto.avisoEn ? new Date(dto.avisoEn) : null, continua: dto.continua ?? false,
         };
-        designaciones = plan.asignadas.map((x) => ({ designacionId: x.designacionId, varianteId: x.varianteId, revista: x.revista as SituacionRevista }));
+        designaciones = conRegla(plan);
       } else {
         const { diasComputados } = await this.datosDerivados(tx, a, docenteId, dto.tipoLicenciaId!, dto.designacionIds, desde, hasta);
         datos = {
@@ -389,6 +461,7 @@ export class SolicitudesService {
     tx: Tx, a: Actor,
     p: { docenteId: string; motivoId: string; designacionIds: string[]; variantes?: VarianteDesignacionDto[]; desde: Date; hasta: Date; origen: 'AUTOMATICA' | 'NOVEDAD_RRHH'; comentario: string; motivo?: string },
   ) {
+    await bloquearDocente(tx,a,p.docenteId);
     const plan = await this.planNomenclador(tx, a, { ...p, origen: p.origen });
     if (plan.evaluacion.porDesignacion.some((x) => x.hallazgos.some((h) => h.codigo === 'REVISTA'))) this.bloquearSiCorresponde(plan.evaluacion);
     const s = await tx.solicitudLicencia.create({
@@ -397,10 +470,11 @@ export class SolicitudesService {
         docenteId: p.docenteId, tipoLicenciaId: plan.tipoEspejoId, motivoId: plan.motivo.id, fechaDesde: p.desde, fechaHasta: p.hasta,
         diasComputados: plan.evaluacion.diasPedidos, motivo: p.motivo, solicitanteId: a.usuarioId, estado: 'AUTORIZADA', origen: p.origen,
         pctHaberes: plan.pctHaberes, reservada: plan.evaluacion.regla.reservada, canalIngreso: 'SISTEMA',
-        designaciones: { create: plan.asignadas.map((x) => ({ designacionId: x.designacionId, varianteId: x.varianteId, revista: x.revista as SituacionRevista })) },
+        designaciones: { create: conRegla(plan) },
         historial: { create: { estadoNuevo: 'AUTORIZADA', usuarioId: a.usuarioId, comentario: p.comentario } },
       },
     });
+    await acreditarDecision(tx,a,s);
     await this.auditoria.registrar(a, p.origen === 'AUTOMATICA' ? 'LICENCIA_AUTOMATICA' : 'NOVEDAD_RRHH', 'solicitud', s.id, null, { ...s, designaciones: plan.asignadas }, tx);
     return s;
   }
@@ -421,7 +495,7 @@ export class SolicitudesService {
       const desde = dto.fechaDesde ? parseFecha(dto.fechaDesde) : s.fechaDesde;
       const hasta = dto.fechaHasta ? parseFecha(dto.fechaHasta) : s.fechaHasta;
       let cambios: Prisma.SolicitudLicenciaUncheckedUpdateManyInput;
-      let designaciones: { solicitudId: string; designacionId: string; varianteId?: string; revista?: SituacionRevista }[] | null = null;
+      let designaciones: { solicitudId: string; designacionId: string; varianteId?: string; revista?: SituacionRevista; reglaId?: string }[] | null = null;
       let evaluacion: ResultadoSolicitud | null = null;
       const motivoId = dto.motivoId ?? s.motivoId;
       if (motivoId) {
@@ -439,7 +513,7 @@ export class SolicitudesService {
           // Una excepción concedida deja de valer si cambia lo que se pidió.
           excepcionMotivo: null, excepcionInstrumento: null, excepcionPorId: null, excepcionEn: null,
         };
-        designaciones = plan.asignadas.map((x) => ({ solicitudId: id, designacionId: x.designacionId, varianteId: x.varianteId, revista: x.revista as SituacionRevista }));
+        designaciones = conRegla(plan).map((x) => ({ solicitudId: id, ...x }));
       } else {
         const tipoLicenciaId = dto.tipoLicenciaId ?? s.tipoLicenciaId;
         const { diasComputados } = await this.datosDerivados(tx, a, s.docenteId, tipoLicenciaId, designacionIds, desde, hasta);
@@ -464,7 +538,7 @@ export class SolicitudesService {
     const [tipo, docente, designaciones, documentos] = await Promise.all([
       tx.tipoLicencia.findUniqueOrThrow({ where: { id: s.tipoLicenciaId }, include: { reglas: true, regimen: true } }),
       tx.docente.findUniqueOrThrow({ where: { id: s.docenteId } }),
-      tx.solicitudDesignacion.findMany({ where: { solicitudId: s.id }, include: { designacion: true } }),
+      tx.solicitudDesignacion.findMany({ where: { solicitudId: s.id }, include: { designacion: {include:{periodos:true}} } }),
       tx.documentoLicencia.findMany({ where: { solicitudId: s.id } }),
     ]);
     const errores = validarPeriodo(s.fechaDesde, s.fechaHasta);
@@ -477,7 +551,7 @@ export class SolicitudesService {
     // Cargos afectados: deben estar activos durante el período solicitado.
     if (!designaciones.length) errores.push('Debe indicar al menos una designación afectada');
     for (const { designacion: d } of designaciones) {
-      if (!d.activa || d.fechaDesde > s.fechaHasta || (d.fechaHasta && d.fechaHasta < s.fechaDesde))
+      if (!d.periodos.some(p=>cruza(p,s.fechaDesde,s.fechaHasta)))
         errores.push('Una de las designaciones afectadas no está vigente en el período solicitado');
     }
 
@@ -524,11 +598,33 @@ export class SolicitudesService {
   /** Único punto de cambio de estado: valida la transición y registra historial y auditoría. */
   async cambiarEstado(tx: Tx, a: Actor, s: SolicitudLicencia, nuevo: EstadoSolicitud, comentario?: string, extra: Prisma.SolicitudLicenciaUpdateManyMutationInput = {}) {
     if (!puedeTransicionar(s.estado, nuevo)) throw new ConflictException(`No se puede pasar de ${s.estado} a ${nuevo}`);
+    if(s.estado==='AUTORIZADA')await bloquearDocente(tx,a,s.docenteId);
+    // SPEC-003: un saldo histórico sin acreditar (migración) bloquea toda decisión definitiva hasta resolver el caso.
+    if(['AUTORIZADA','ANULADA','INTERRUMPIDA','FINALIZADA','CANCELADA_CESE','REENCUADRADA'].includes(nuevo)
+      && await tx.incidencia.count({where:{solicitudId:s.id,clase:'SALDO_SIN_ACREDITAR',estado:{in:['PENDIENTE','EN_REVISION']}}}))
+      throw new ConflictException('La solicitud tiene un saldo histórico sin acreditar. Resuelva el caso en Conciliación antes de decidir');
+    if(nuevo==='AUTORIZADA'){
+      // Decisiones simultáneas: se serializan por docente y la segunda ve la versión ya cambiada (L04).
+      await bloquearDocente(tx,a,s.docenteId);
+      const vigente=await tx.solicitudLicencia.findUniqueOrThrow({where:{id:s.id},select:{version:true,estado:true}});
+      if(vigente.version!==s.version||vigente.estado!==s.estado)throw new ConflictException('La solicitud cambió mientras se decidía. Actualice y vuelva a intentar');
+      await acreditarDecision(tx,a,s);
+      // L08: la aprobación final vuelve a exigir la documentación obligatoria, no solo la presentación.
+      if(s.origen==='SOLICITUD'){
+        const tipo=await tx.tipoLicencia.findUniqueOrThrow({where:{id:s.tipoLicenciaId}});
+        const docs=await tx.documentoLicencia.findMany({where:{solicitudId:s.id},select:{tipoDocumento:true}});
+        const faltan=documentosFaltantes(tipo.documentacionRequerida,docs.map(d=>d.tipoDocumento));
+        if(faltan.length)throw new UnprocessableEntityException({message:'No se puede autorizar sin la documentación obligatoria',errores:[`Falta: ${faltan.join(', ')}`]});
+      }
+    }
     // Control de concurrencia optimista: ni el estado ni la versión deben haber cambiado desde que se leyó.
+    // Los triggers de la base rechazan la escritura si cambia días de un mes cerrado (sin mutación parcial).
     await escribirCondicionado(tx, s, [s.estado], { estado: nuevo, ...extra });
     await tx.historialEstado.create({ data: { solicitudId: s.id, estadoAnterior: s.estado, estadoNuevo: nuevo, usuarioId: a.usuarioId, comentario } });
-    await this.auditoria.registrar(a, `ESTADO_${nuevo}`, 'solicitud', s.id, { estado: s.estado }, { estado: nuevo, comentario, ...extra }, tx);
-    return tx.solicitudLicencia.findUniqueOrThrow({ where: { id: s.id } });
+    const despues = await tx.solicitudLicencia.findUniqueOrThrow({ where: { id: s.id } });
+    const movimiento = await asentarSaldo(tx, a, despues);
+    await this.auditoria.registrar(a, `ESTADO_${nuevo}`, 'solicitud', s.id, { estado: s.estado }, { estado: nuevo, comentario, ...extra, saldo: movimiento && { tipo: movimiento.tipo, dias: movimiento.dias } }, tx);
+    return despues;
   }
 
   async presentar(a: Actor, id: string, version?: number) {
@@ -536,12 +632,13 @@ export class SolicitudesService {
       const s = await this.cargarParaModificar(tx, a, id);
       if (!this.esPropia(a, s) && !tienePermiso(a, P.LICENCIAS_CARGAR)) throw new ForbiddenException();
       exigirVersion(s, version);
+      await bloquearDocente(tx,a,s.docenteId);
       const errores = await this.validar(tx, s);
       if (errores.length) throw new UnprocessableEntityException({ message: 'La solicitud no cumple los requisitos', errores });
       let extra: Prisma.SolicitudLicenciaUpdateManyMutationInput = {};
       let alertaBaja: string | undefined;
       if (s.motivoId) {
-        // Se vuelve a resolver la variante con la revista ACTUAL y queda congelada desde ahora.
+        // Se vuelve a resolver la variante con la revista del intervalo y queda congelada desde ahora.
         const plan = await this.planNomenclador(tx, a, {
           docenteId: s.docenteId, motivoId: s.motivoId, designacionIds: s.designaciones.map((d) => d.designacionId),
           variantes: s.designaciones.filter((d) => d.varianteId).map((d) => ({ designacionId: d.designacionId, varianteId: d.varianteId! })),
@@ -554,7 +651,7 @@ export class SolicitudesService {
             errores: plan.evaluacion.excepcionables, requiereExcepcion: true, evaluacion: plan.evaluacion,
           });
         await tx.solicitudDesignacion.deleteMany({ where: { solicitudId: s.id } });
-        await tx.solicitudDesignacion.createMany({ data: plan.asignadas.map((x) => ({ solicitudId: s.id, designacionId: x.designacionId, varianteId: x.varianteId, revista: x.revista as SituacionRevista })) });
+        await tx.solicitudDesignacion.createMany({ data: conRegla(plan).map((x) => ({ solicitudId: s.id, ...x })) });
         extra = { diasComputados: plan.evaluacion.diasPedidos, pctHaberes: plan.pctHaberes, tramosHaberes: jsonTramos(plan.tramosHaberes) };
         alertaBaja = plan.evaluacion.advertencias.find((m) => m.includes('umbral de baja'));
       }
@@ -612,8 +709,8 @@ export class SolicitudesService {
       const evaluacion = await this.evaluarExistente(tx, a, s);
       const propuesta = evaluacion.porDesignacion.map((x) => x.propuestaParticion).find(Boolean);
       if (!propuesta || propuesta.dentroDelTope <= 0) throw new ConflictException('No hay días disponibles para dejar en esta solicitud o no corresponde partirla');
-      const designaciones = await tx.designacion.findMany({ where: { id: { in: s.designaciones.map((d) => d.designacionId) } }, include: { horarios: true } });
-      const cal = { noLaborables: await noLaborables(tx, a.institucionId, s.fechaDesde, s.fechaHasta), diasConHorario: diasConHorario(designaciones) };
+      const designaciones = await tx.designacion.findMany({ where: { id: { in: s.designaciones.map((d) => d.designacionId) } }, include: { horarios: true,ediciones:true } });
+      const cal = paraLicencia(await eventos(tx,a.institucionId,s.fechaDesde,s.fechaHasta),s.fechaDesde,s.fechaHasta,designaciones,evaluacion.regla.unidad);
       const fin = fechaFinPorDias(evaluacion.regla.unidad, s.fechaDesde, propuesta.dentroDelTope, cal);
       if (fin >= s.fechaHasta) throw new ConflictException('No corresponde partir la solicitud');
       await escribirCondicionado(tx, s, ESTADOS_EDITABLES, { fechaHasta: fin, diasComputados: propuesta.dentroDelTope });

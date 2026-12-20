@@ -21,6 +21,9 @@ export class SolicitudesController {
 
   @Get() listar(@ActorActual() a: Actor, @Query() f: FiltroSolicitudesDto) { return this.svc.listar(a, f); }
   @Get(':id') obtener(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.svc.obtener(a, id); }
+  /** SPEC-003: desglose sin efectos con la regla aplicada. */
+  @Get(':id/simulacion') simulacion(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.svc.simulacion(a, id); }
+  @Get(':id/conflictos') conflictos(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.svc.conflictos(a, id); }
 
   @Post()
   @RequierePermisos(P.LICENCIAS_SOLICITAR, P.LICENCIAS_CARGAR)

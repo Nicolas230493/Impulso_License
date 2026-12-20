@@ -1,3 +1,4 @@
+import { bloquearDocente } from '../cargos/vigencia';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -143,6 +144,7 @@ export class AutorizacionesService {
       const circuito = await this.solicitudes.circuitoDe(tx, s.institucionId, tipo.circuitoId);
       const paso = circuito?.pasos.find((p) => p.orden === s.pasoActual);
       if (!circuito || !paso) throw new ConflictException('El circuito de autorización no es válido para esta solicitud');
+      await bloquearDocente(tx,a,s.docenteId);
       // Jerarquía de autorización: solo el rol responsable del paso actual puede decidir.
       if (!a.roles.some((r) => r.id === paso.rolId)) throw new ForbiddenException(`Este paso corresponde a: ${paso.rol.nombre}`);
 

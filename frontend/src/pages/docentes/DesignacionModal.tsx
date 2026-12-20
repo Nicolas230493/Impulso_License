@@ -8,7 +8,7 @@ import { Alerta, Boton, Campo, Input, Modal, Select } from '@/components/ui';
 import { DIAS, isoInput, REVISTA, TURNO } from '@/utils/formato';
 
 interface Datos {
-  cargoId: string; espacioCurricularId: string; cursoId: string; turno: Turno; situacionRevista: SituacionRevista;
+  motivoCambio?:string; cargoId: string; espacioCurricularId: string; cursoId: string; turno: Turno; situacionRevista: SituacionRevista;
   horasCatedra: string; fechaDesde: string; fechaHasta: string; resolucion: string;
   horarios: { diaSemana: string; horaDesde: string; horaHasta: string }[];
 }
@@ -35,14 +35,14 @@ export default function DesignacionModal({ docenteId, designacion, abierto, onCe
   const enviar = async (d: Datos) => {
     setError(undefined);
     const cuerpo = {
-      docenteId, cargoId: d.cargoId, turno: d.turno, situacionRevista: d.situacionRevista, fechaDesde: d.fechaDesde,
+      motivoCambio:d.motivoCambio, docenteId, cargoId: d.cargoId, turno: d.turno, situacionRevista: d.situacionRevista, fechaDesde: d.fechaDesde,
       espacioCurricularId: d.espacioCurricularId || undefined, cursoId: d.cursoId || undefined,
       horasCatedra: d.horasCatedra ? Number(d.horasCatedra) : undefined, fechaHasta: d.fechaHasta || undefined, resolucion: d.resolucion || undefined,
       horarios: d.horarios.map((h) => ({ diaSemana: Number(h.diaSemana), horaDesde: h.horaDesde, horaHasta: h.horaHasta })),
     };
     try {
-      if (designacion) await api.put(`/designaciones/${designacion.id}`, cuerpo);
-      else await api.post('/designaciones', cuerpo);
+      const respuesta = designacion ? await api.put(`/designaciones/${designacion.id}`, cuerpo) : await api.post('/designaciones', cuerpo);
+      if (respuesta.data.avisos?.length) alert(respuesta.data.avisos.join('\n'));
       await qc.invalidateQueries({ queryKey: ['docente', docenteId] });
       onCerrar();
     } catch (e) { setError(mensajesError(e)); }
@@ -52,13 +52,14 @@ export default function DesignacionModal({ docenteId, designacion, abierto, onCe
     <Modal abierto={abierto} onCerrar={onCerrar} titulo={designacion ? 'Editar designación' : 'Nueva designación'} ancho="max-w-2xl">
       <form onSubmit={handleSubmit(enviar)} className="space-y-4">
         <Alerta mensajes={error} />
+        {designacion && <Campo etiqueta="Motivo de rectificación">{i=><Input id={i} required {...register('motivoCambio',{required:true})}/>}</Campo>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Campo etiqueta="Cargo">{(i) => <Select id={i} required {...register('cargoId')}><option value="">Seleccione…</option>{cargos.data?.filter((c) => c.activo).map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}</Select>}</Campo>
           <Campo etiqueta="Espacio curricular / materia">{(i) => <Select id={i} {...register('espacioCurricularId')}><option value="">— Ninguno —</option>{espacios.data?.map((e) => <option key={e.id} value={e.id}>{e.nombre}</option>)}</Select>}</Campo>
           <Campo etiqueta="Curso">{(i) => <Select id={i} {...register('cursoId')}><option value="">— Ninguno —</option>{cursos.data?.map((c) => <option key={c.id} value={c.id}>{c.nombre} ({TURNO[c.turno]}, {c.cicloLectivo})</option>)}</Select>}</Campo>
           <Campo etiqueta="Turno">{(i) => <Select id={i} {...register('turno')}>{Object.entries(TURNO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>}</Campo>
           <Campo etiqueta="Situación de revista">{(i) => <Select id={i} {...register('situacionRevista')}>{Object.entries(REVISTA).filter(([k]) => k !== 'PROVISIONAL' || designacion?.situacionRevista === 'PROVISIONAL').map(([k, v]) => <option key={k} value={k} disabled={k === 'PROVISIONAL'}>{k === 'PROVISIONAL' ? `${v} (régimen anterior: elija otra)` : v}</option>)}</Select>}</Campo>
-          <Campo etiqueta="Horas cátedra" ayuda={cargo?.tipo === 'HORAS_CATEDRA' ? 'Obligatorio para este cargo' : undefined}>{(i) => <Input id={i} type="number" min={1} max={60} required={cargo?.tipo === 'HORAS_CATEDRA'} {...register('horasCatedra')} />}</Campo>
+          <Campo etiqueta="Horas cátedra" ayuda={cargo?.tipo === 'HORAS_CATEDRA' ? 'Obligatorio para este cargo' : undefined}>{(i) => <Input id={i} type="number" min={1} max={30} required={cargo?.tipo === 'HORAS_CATEDRA'} {...register('horasCatedra')} />}</Campo>
           <Campo etiqueta="Fecha de designación">{(i) => <Input id={i} type="date" required {...register('fechaDesde')} />}</Campo>
           <Campo etiqueta="Fecha de cese (opcional)">{(i) => <Input id={i} type="date" {...register('fechaHasta')} />}</Campo>
           <Campo className="sm:col-span-2" etiqueta="Instrumento legal / resolución">{(i) => <Input id={i} {...register('resolucion')} />}</Campo>

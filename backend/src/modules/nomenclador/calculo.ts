@@ -34,6 +34,7 @@ export interface Calendario {
   /** Días sin actividad (feriados, receso, asuetos) en formato AAAA-MM-DD. */
   noLaborables: Set<string>;
   /** Días de la semana (1 = lunes … 7 = domingo) en que el docente tiene horario. Solo para LABORABLES. */
+  programados?: Set<string>;
   diasConHorario?: Set<number>;
 }
 
@@ -46,6 +47,7 @@ export function cuentaDia(unidad: Unidad, f: Date, cal: Calendario): boolean {
   const d = diaSemana(f);
   if (unidad === 'HABILES') return d <= 5;
   // LABORABLES y MINUTOS_JORNADA: días en que el docente tiene obligaciones según sus horarios.
+  if(cal.programados)return cal.programados.has(formatoISO(f));
   return cal.diasConHorario ? cal.diasConHorario.has(d) : d <= 5;
 }
 

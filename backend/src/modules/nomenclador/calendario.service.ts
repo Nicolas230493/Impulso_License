@@ -1,22 +1,15 @@
+import { excluidos, eventos } from '../asistencias/calendario';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { formatoISO, sumarDias } from '../../common/fechas';
+
 import { Calendario, InicioAntiguedad } from './calculo';
 
 type Cliente = PrismaService | Prisma.TransactionClient;
 
 /** Días sin actividad de la institución (feriados nacionales y provinciales cargados, recesos y asuetos). */
 export async function noLaborables(db: Cliente, institucionId: string, desde: Date, hasta: Date): Promise<Set<string>> {
-  const filas = await db.feriado.findMany({
-    where: { institucionId, fecha: { lte: hasta }, OR: [{ fechaHasta: null, fecha: { gte: desde } }, { fechaHasta: { gte: desde } }] },
-  });
-  const dias = new Set<string>();
-  for (const f of filas) {
-    const fin = f.fechaHasta ?? f.fecha;
-    for (let d = f.fecha; d <= fin; d = sumarDias(d, 1)) dias.add(formatoISO(d));
-  }
-  return dias;
+  return excluidos(await eventos(db,institucionId,desde,hasta),desde,hasta);
 }
 
 /** Días de la semana con horario en las designaciones indicadas (base de los días laborables del docente). */

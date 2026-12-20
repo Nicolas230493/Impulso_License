@@ -27,7 +27,7 @@ const SECCIONES: { titulo?: string; items: Item[] }[] = [
       { a: '/docentes', texto: 'Personal docente', icono: Users, permisos: [P.DOCENTES_VER] },
       { a: '/reemplazos', texto: 'Reemplazos', icono: Repeat, permisos: [P.REEMPLAZOS_VER, P.REEMPLAZOS_GESTIONAR] },
       { a: '/asistencia', texto: 'Asistencia', icono: ClipboardCheck, permisos: [P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR] },
-      { a: '/secretaria', texto: 'Secretaría', icono: Building2, permisos: [P.LICENCIAS_REVISAR, P.LICENCIAS_VER_TODAS, P.REPORTES_VER, P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR, P.DOCENTES_GESTIONAR, P.CARGOS_GESTIONAR] },
+      { a: '/secretaria', texto: 'Secretaría', icono: Building2, permisos: [P.LICENCIAS_REVISAR, P.LICENCIAS_VER_TODAS, P.REPORTES_VER, P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR, P.DOCENTES_GESTIONAR, P.CARGOS_GESTIONAR, P.CIERRES_VER, P.CIERRES_CERRAR, P.CIERRES_REABRIR] },
       { a: '/informes', texto: 'Informes', icono: FileBarChart, permisos: [P.REPORTES_VER] },
     ],
   },

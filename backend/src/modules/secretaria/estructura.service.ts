@@ -1,3 +1,4 @@
+import { eventos, guardarEvento } from '../asistencias/calendario';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditoriaService } from '../auditoria/auditoria.service';
@@ -43,7 +44,7 @@ export class EstructuraService {
   async calendario(a: Actor, anio: number) {
     const [meses, noLaborables] = await Promise.all([
       this.prisma.calendarioEscolar.findMany({ where: { institucionId: a.institucionId, anio }, orderBy: { mes: 'asc' } }),
-      this.prisma.feriado.findMany({ where: { institucionId: a.institucionId, fecha: { gte: new Date(Date.UTC(anio, 0, 1)), lt: new Date(Date.UTC(anio + 1, 0, 1)) } }, orderBy: { fecha: 'asc' } }),
+      eventos(this.prisma,a.institucionId,new Date(Date.UTC(anio,0,1)),new Date(Date.UTC(anio,11,31))),
     ]);
     return { anio, meses, noLaborables };
   }
@@ -58,12 +59,7 @@ export class EstructuraService {
   }
   /** Feriado, asueto o receso con su motivo (el encabezado de la planilla mensual los lista). */
   async agregarNoLaborable(a: Actor, dto: DiaNoLaborableDto) {
-    if (dto.fechaHasta && dto.fechaHasta < dto.fecha) throw new BadRequestException('La fecha hasta es anterior a la fecha desde');
-    const f = await this.prisma.feriado.create({
-      data: { institucionId: a.institucionId, fecha: parseFecha(dto.fecha), fechaHasta: dto.fechaHasta ? parseFecha(dto.fechaHasta) : null, descripcion: dto.descripcion, tipo: dto.tipo, alcance: 'INSTITUCION' },
-    });
-    await this.auditoria.registrar(a, 'CREAR', 'feriado', f.id, null, f);
-    return f;
+    return guardarEvento(this.prisma,this.auditoria,a,dto);
   }
 
   // ── Atajos de siglas ──

@@ -1,3 +1,5 @@
+import { libroDeSaldos } from '../licencias/saldos';
+import { PrismaService } from '../../prisma/prisma.service';
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, UploadedFile } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsDefined, IsObject, IsOptional, IsString, IsUUID, MaxLength, ValidateNested } from 'class-validator';
@@ -40,7 +42,7 @@ class SimularDto {
 /** Nomenclador de licencias (Ley 647-E): importación, consulta, reglas versionadas, simulación y saldos. */
 @Controller('nomenclador')
 export class NomencladorController {
-  constructor(private svc: NomencladorService, private reglas: ReglasLicenciaService) {}
+  constructor(private svc: NomencladorService, private reglas: ReglasLicenciaService, private prisma: PrismaService) {}
 
   @Get()
   listar(@ActorActual() a: Actor, @Query('regimenId') regimenId?: string) { return this.svc.listar(a, regimenId); }
@@ -60,6 +62,10 @@ export class NomencladorController {
   /** Evalúa una variante para un docente sin crear nada (el permiso se controla en el servicio: propio o gestión). */
   @Post('simular') @HttpCode(200)
   simular(@ActorActual() a: Actor, @Body() dto: SimularDto) { return this.reglas.evaluar(a, dto); }
+
+  /** SPEC-003: libro de movimientos (consumos, reversiones y ajustes) y lo reservado en trámite. */
+  @Get('saldos/:docenteId/movimientos')
+  movimientos(@ActorActual() a: Actor, @Param('docenteId', ParseUUIDPipe) docenteId: string) { return this.prisma.$transaction((tx) => libroDeSaldos(tx, a, docenteId)); }
 
   @Get('saldos/:docenteId')
   saldos(@ActorActual() a: Actor, @Param('docenteId', ParseUUIDPipe) docenteId: string) { return this.reglas.recalcularSaldos(a, docenteId); }

@@ -33,12 +33,34 @@ export class EspacioDto {
 
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 export class HorarioDto {
+  @IsOptional() @IsIn(['LECTIVA','CARGO','NO_LECTIVA','ESPECIAL']) actividad?:string;
+  @IsOptional() @IsIn(['MINUTOS','CATEDRA','DIA','OBLIGACION']) unidad?:string;
+  @IsOptional() @IsInt() @Min(1) @Max(1440) cantidad?:number;
+  @IsOptional() @IsString() @MaxLength(60) comision?:string;
+  @IsOptional() @IsEnum(Turno) turno?:Turno;
   @IsInt() @Min(1) @Max(7) diaSemana: number;
   @Matches(HORA, { message: 'Hora inválida (HH:mm)' }) horaDesde: string;
   @Matches(HORA, { message: 'Hora inválida (HH:mm)' }) horaHasta: string;
 }
 
+export class EdicionDto {
+  @IsDateString() desde:string;
+  @IsInt() @Min(0) version:number;
+  @IsString() @MaxLength(300) motivo:string;
+  @IsOptional() @IsBoolean() excepcion?:boolean;
+  @IsArray() @ValidateNested({each:true}) @Type(()=>HorarioDto) horarios:HorarioDto[];
+}
+
+export class ExcepcionDto {
+  @IsDateString() desde: string;
+  @IsDateString() hasta: string;
+  @IsString() @MaxLength(300) motivo: string;
+  @IsOptional() @IsString() @MaxLength(120) instrumento?: string;
+}
+
 export class DesignacionDto {
+  @IsOptional() @IsUUID() ofertaId?: string;
+  @IsOptional() @IsString() @MaxLength(300) motivoCambio?: string;
   @IsUUID() docenteId: string;
   @IsUUID() cargoId: string;
   @IsOptional() @IsUUID() cursoId?: string;
@@ -68,6 +90,10 @@ export class LicenciaAutomaticaDto {
 }
 
 export class PeriodoDesignacionDto {
+  @IsOptional() @IsUUID() ofertaId?: string;
+  @IsOptional() @IsString() @MaxLength(300) motivoCambio?: string;
+  @IsIn(REVISTAS_647E) revista: SituacionRevista;
+  @IsOptional() @IsInt() @Min(1) @Max(30) horas?: number;
   @IsDateString() alta: string;
   @IsOptional() @IsDateString() baja?: string;
   @IsOptional() @IsString() @MaxLength(50) dispAlta?: string;

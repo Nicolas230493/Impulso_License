@@ -196,6 +196,7 @@ function periodosDeFila(celdas: string[], col: ReturnType<typeof columnas>): { p
     else if (v.length) problemas.push(`${v.length} disposiciones para ${altas.length} períodos: revisar`);
   }
   const periodos = altas.map((alta, i) => {
+    if(i>0 && (!bajas[i-1] || bajas[i-1]!>=alta)) problemas.push('Solapamiento o fechas fuera de orden');
     const baja = bajas[i] ?? null;
     if (baja && baja < alta) problemas.push(`Período ${i + 1}: la baja (${baja}) es anterior al alta (${alta})`);
     const ultimo = i === altas.length - 1;
@@ -208,7 +209,7 @@ export function interpretarConstancia(doc: DocxLeido): ConstanciaLeida {
   const problemas: string[] = [];
   const todo = [...doc.parrafos, ...doc.tablas.flat(2)].join(' ');
   const cert = /certifica\s+que\s+(?:el\s+|la\s+)?(?:prof(?:esor|esora)?\.?\s+|sr\.?a?\s+)?(.+?)[,\s]+d\.?\s*n\.?\s*i\.?\s*(?:n\s*[°º.]?\s*)?([\d.\s,]{7,14})/i.exec(todo);
-  const dni = cert ? normalizarDni(cert[2]) : { dni: null, problema: 'No se encontró el DNI en el texto de la constancia' };
+  const dni = cert ? normalizarDni(cert[2].trim().replace(/,$/,'')) : { dni: null, problema: 'No se encontró el DNI en el texto de la constancia' };
   if (dni.problema) problemas.push(dni.problema);
   const tipo = /inssep|insssep/i.test(todo) ? 'SUPLENTE' : /tras(?:lado)?\.?\s*transit/i.test(todo) ? 'TRASLADO_TRANSITORIO' : 'NORMAL';
 

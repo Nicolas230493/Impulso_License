@@ -1,4 +1,8 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuditoriaService } from '../auditoria/auditoria.service';
+import { EventoDto, calendario, guardarEvento } from './calendario';
+import { ConsultaDto, LoteDto, RectificarDto } from './asistencias.dto';
+import { Param, ParseUUIDPipe, Patch, Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { AsistenciasService } from './asistencias.service';
 import { NovedadDto, PlanillaAsistenciaDto } from './asistencias.dto';
 import { Actor, ActorActual } from '../../common/actor';
@@ -7,7 +11,33 @@ import { P } from '../../common/permisos';
 
 @Controller()
 export class AsistenciasController {
-  constructor(private svc: AsistenciasService) {}
+  constructor(private svc: AsistenciasService, private db:PrismaService,private auditoria:AuditoriaService) {}
+
+  @Get('asistencias/obligaciones') @RequierePermisos(P.ASISTENCIA_VER,P.ASISTENCIA_REGISTRAR)
+  obligaciones(@ActorActual() a:Actor,@Query() q:ConsultaDto){return this.svc.consultar(a,q)}
+  @Get('asistencias/resumen') @RequierePermisos(P.ASISTENCIA_VER,P.ASISTENCIA_REGISTRAR)
+  resumen(@ActorActual() a:Actor,@Query() q:ConsultaDto){return this.svc.consultar(a,q,'resumen')}
+  @Get('asistencias/conflictos') @RequierePermisos(P.ASISTENCIA_VER,P.ASISTENCIA_REGISTRAR)
+  conflictos(@ActorActual() a:Actor,@Query() q:ConsultaDto){return this.svc.consultar(a,q,'conflictos')}
+  @Get('asistencias/:id/historial') @RequierePermisos(P.ASISTENCIA_VER,P.ASISTENCIA_REGISTRAR)
+  historial(@ActorActual() a:Actor,@Param('id',ParseUUIDPipe) id:string){return this.svc.historial(a,id)}
+  @Post('asistencias/lote') @RequierePermisos(P.ASISTENCIA_REGISTRAR)
+  lote(@ActorActual() a:Actor,@Body() dto:LoteDto){return this.svc.lote(a,dto)}
+  @Post('asistencias/:id/rectificar') @RequierePermisos(P.ASISTENCIA_RECTIFICAR)
+  rectificar(@ActorActual() a:Actor,@Param('id',ParseUUIDPipe) id:string,@Body() dto:RectificarDto){
+    return this.svc.rectificar(a,id,dto);
+  }
+
+  @Get('calendario') @RequierePermisos(P.INSTITUCION_GESTIONAR,P.ASISTENCIA_VER,P.ASISTENCIA_REGISTRAR)
+  calendario(@ActorActual() a:Actor,@Query() q:ConsultaDto){return calendario(this.db,a,q.desde,q.hasta,q.sedeId)}
+  @Post('calendario/impacto') @RequierePermisos(P.INSTITUCION_GESTIONAR)
+  impacto(@ActorActual() a:Actor,@Body() dto:EventoDto,@Query('id') id?:string){return guardarEvento(this.db,this.auditoria,a,dto,id,true)}
+  @Post('calendario') @RequierePermisos(P.INSTITUCION_GESTIONAR)
+  alta(@ActorActual() a:Actor,@Body() dto:EventoDto){return guardarEvento(this.db,this.auditoria,a,dto)}
+  @Patch('calendario/:id') @RequierePermisos(P.INSTITUCION_GESTIONAR)
+  modificar(@ActorActual() a:Actor,@Param('id',ParseUUIDPipe) id:string,@Body() dto:EventoDto){
+    return guardarEvento(this.db,this.auditoria,a,dto,id);
+  }
 
   @Get('asistencias') @RequierePermisos(P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR)
   planilla(@ActorActual() a: Actor, @Query('fecha') fecha?: string) { return this.svc.planilla(a, fecha); }

@@ -1,3 +1,6 @@
+import { parsearRegla } from '../nomenclador/regla.schema';
+import { bloquearDocente } from '../cargos/vigencia';
+import { cruza, alCorte } from '../cargos/vigencia';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma, SolicitudLicencia } from '@prisma/client';
@@ -9,8 +12,6 @@ import { Actor, tienePermiso } from '../../common/actor';
 import { P } from '../../common/permisos';
 import { diasCorridos, formatoISO, hoy, parseFecha, sumarDias } from '../../common/fechas';
 import { ReglasLicenciaService, reglaVigente, ResultadoSolicitud } from '../nomenclador/reglas-licencia.service';
-import { cuentaDia } from '../nomenclador/calculo';
-import { diasConHorario, noLaborables } from '../nomenclador/calendario.service';
 import { DisposicionesService } from './disposiciones.service';
 import { escribirCondicionado, exigirVersion, SolicitudesService } from './solicitudes.service';
 import { InstrumentoDto, InterrupcionDto, NovedadRrhhDto, ReencuadreDto, TramoDto } from './solicitudes.dto';
@@ -106,6 +107,7 @@ export class CircuitoService {
     const preparado = file ? await this.archivos.preparar(a, file) : null;
     const resultado = await this.prisma.$transaction(async (tx) => {
       const s = await this.cargar(tx, a, id);
+      await bloquearDocente(tx,a,s.docenteId);
       if (this.solicitudes.esPropia(a, s)) throw new ForbiddenException('No puede registrar instrumentos de una solicitud propia');
       exigirVersion(s, dto.version);
       if (dto.tipo === 'RESOLUCION' && s.estado !== 'ELEVADA') throw new ConflictException('La resolución se registra cuando la solicitud está elevada');
@@ -229,7 +231,7 @@ export class CircuitoService {
   }
 
   /**
-   * Arts. 313 b y c: sin dictamen dentro de las 24 h del reintegro, las faltas pasan a injustificadas y se avisa a
+   * Arts. 313 b y c: sin dictamen dentro de las 24 h del reintegro, las faltas requieren revisión y se avisa a
    * Secretaría. Corre todos los días a las 8.
    */
   @Cron('0 8 * * *', { timeZone: 'America/Argentina/Buenos_Aires' })
@@ -241,7 +243,7 @@ export class CircuitoService {
         estado: { in: ['PENDIENTE', 'EN_REVISION', 'OBSERVADA', 'PENDIENTE_DICTAMEN'] },
         instrumentos: { none: { tipo: 'DICTAMEN' } },
       },
-      include: { designaciones: { include: { designacion: { include: { horarios: true } } } }, docente: true },
+      include: { designaciones:true, docente:true },
     });
     let vencidas = 0;
     for (const s of candidatas) {
@@ -251,26 +253,16 @@ export class CircuitoService {
       await this.prisma.$transaction(async (tx) => {
         const r = await tx.solicitudLicencia.updateMany({ where: { id: s.id, version: s.version, dictamenVencido: false }, data: { dictamenVencido: true, version: { increment: 1 } } });
         if (!r.count) return;
-        const feriados = await noLaborables(tx, s.institucionId, s.fechaDesde, s.fechaHasta);
-        for (const { designacion: d } of s.designaciones) {
-          const cal = { noLaborables: feriados, diasConHorario: diasConHorario([d]) };
-          for (let f = s.fechaDesde; f <= s.fechaHasta; f = sumarDias(f, 1)) {
-            if (!cuentaDia('LABORABLES', f, cal)) continue;
-            const datos = { estado: 'AUSENTE' as const, justificada: false, justificacion: `Sin dictamen de Reconocimientos Médicos dentro de las 24 h del reintegro (art. 313). Solicitud ${s.numero}`, registradaPorId: 'sistema' };
-            await tx.asistencia.upsert({
-              where: { designacionId_fecha: { designacionId: d.id, fecha: f } },
-              create: { ...datos, institucionId: s.institucionId, docenteId: s.docenteId, designacionId: d.id, fecha: f },
-              update: datos,
-            });
-          }
-        }
-        await tx.historialEstado.create({ data: { solicitudId: s.id, estadoAnterior: s.estado, estadoNuevo: s.estado, usuarioId: 'sistema', comentario: 'Venció el plazo para el dictamen de Reconocimientos Médicos: las faltas pasan a injustificadas (art. 313).' } });
+        // El vencimiento administrativo no es evidencia de ausencia en cada franja.
+        await tx.incidencia.createMany({data:[{institucionId:s.institucionId,solicitudId:s.id,
+          huella:'dictamen:'+s.id,clase:'DICTAMEN_VENCIDO',fuente:'dictamen:'+s.id}],skipDuplicates:true});
+        await tx.historialEstado.create({ data: { solicitudId: s.id, estadoAnterior: s.estado, estadoNuevo: s.estado, usuarioId: 'sistema', comentario: 'Venció el plazo para el dictamen de Reconocimientos Médicos: las faltas requieren revisión (art. 313).' } });
         await this.notificaciones.notificar(await this.notificaciones.usuariosConPermiso(s.institucionId, P.LICENCIAS_REVISAR, tx), {
           tipo: 'DICTAMEN_VENCIDO', titulo: `Sin dictamen: ${s.docente.apellido}, ${s.docente.nombre} (${s.numero})`,
-          mensaje: `Pasaron 24 h del reintegro sin dictamen de Reconocimientos Médicos. Las faltas del ${formatoISO(s.fechaDesde)} al ${formatoISO(s.fechaHasta)} quedaron injustificadas.`,
+          mensaje: `Pasaron 24 h del reintegro sin dictamen de Reconocimientos Médicos. Las faltas del ${formatoISO(s.fechaDesde)} al ${formatoISO(s.fechaHasta)} requieren revisión por franja.`,
           entidad: 'solicitud', entidadId: s.id,
         }, tx);
-        await this.auditoria.registrar({ institucionId: s.institucionId }, 'DICTAMEN_VENCIDO', 'solicitud', s.id, null, { faltasInjustificadas: true }, tx);
+        await this.auditoria.registrar({ institucionId: s.institucionId }, 'DICTAMEN_VENCIDO', 'solicitud', s.id, null, { revisionAsistencia: true }, tx);
         vencidas++;
       });
     }
@@ -287,13 +279,16 @@ export class CircuitoService {
         institucionId: a.institucionId, designaciones: { some: { designacionId } }, fechaHasta: { gte: fechaCese },
         estado: { in: ['BORRADOR', 'PENDIENTE', 'EN_REVISION', 'OBSERVADA', 'PENDIENTE_DICTAMEN', 'ELEVADA', 'AUTORIZADA'] },
       },
-      include: { designaciones: { include: { designacion: true } } },
+      include: { designaciones: { include: { designacion: {include:{periodos:true}} } } },
     });
     const resultado: { solicitudId: string; efecto: string }[] = [];
     for (const s of afectadas) {
-      const varianteId = s.designaciones.find((d) => d.designacionId === designacionId)?.varianteId;
-      const vig = varianteId ? await reglaVigente(tx, varianteId, s.fechaDesde) : null;
-      const otras = s.designaciones.filter((d) => d.designacionId !== designacionId && d.designacion.activa).length;
+      const vinculo = s.designaciones.find((d) => d.designacionId === designacionId);
+      const varianteId = vinculo?.varianteId;
+      // La regla congelada al presentar decide si subsiste al cese; sin ella, la vigente al inicio.
+      const congelada = vinculo?.reglaId ? await tx.reglaVariante.findUnique({ where: { id: vinculo.reglaId } }) : null;
+      const vig = congelada ? { regla: parsearRegla(congelada.definicion) } : varianteId ? await reglaVigente(tx, varianteId, s.fechaDesde) : null;
+      const otras = s.designaciones.filter((d) => d.designacionId !== designacionId && d.designacion.periodos.some(p=>cruza(p,fechaCese,fechaCese))).length;
       const efecto = efectoDelCese({ estado: s.estado, subsisteAlCese: !!vig?.regla.subsisteAlCese, otrasDesignaciones: otras });
       const nota = `Cese de la designación${motivoCese ? ` (${motivoCese})` : ''} el ${formatoISO(fechaCese)}`;
       if (efecto === 'SUBSISTE') {
@@ -367,11 +362,16 @@ export class CircuitoService {
   /** Licencia automática 2.11 (ascenso de jerarquía o incompatibilidad por subrogancia) desde la nueva designación. */
   async licenciaAutomatica(a: Actor, designacionNuevaId: string, designacionAfectadaId: string) {
     return this.prisma.$transaction(async (tx) => {
-      const [nueva, afectada] = await Promise.all([
-        tx.designacion.findFirst({ where: { id: designacionNuevaId, docente: { institucionId: a.institucionId } } }),
+      const vinculada=await tx.designacion.findFirst({where:{id:designacionNuevaId,docente:{institucionId:a.institucionId}},select:{docenteId:true}});
+      if(!vinculada) throw new NotFoundException('Designación no encontrada');
+      await bloquearDocente(tx,a,vinculada.docenteId);
+      const [origen, afectada] = await Promise.all([
+        tx.designacion.findFirst({ where: { id: designacionNuevaId, docente: { institucionId: a.institucionId } },include:{periodos:true} }),
         tx.designacion.findFirst({ where: { id: designacionAfectadaId, docente: { institucionId: a.institucionId } } }),
       ]);
-      if (!nueva || !afectada) throw new NotFoundException('Designación no encontrada');
+      if (!origen || !afectada) throw new NotFoundException('Designación no encontrada');
+      const nueva=alCorte(origen,hoy());
+      if (!nueva.activa) throw new BadRequestException('La nueva designación no está vigente hoy');
       if (nueva.docenteId !== afectada.docenteId || nueva.id === afectada.id) throw new BadRequestException('Las designaciones deben ser del mismo docente y distintas');
       const motivo = await tx.motivoLicencia.findFirst({ where: { codigo: '2.11', activo: true, regimen: { institucionId: a.institucionId } } });
       if (!motivo) throw new UnprocessableEntityException('El régimen no tiene el motivo 2.11 del nomenclador');

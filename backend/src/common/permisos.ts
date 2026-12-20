@@ -10,6 +10,8 @@ export const PERMISOS = {
   ROLES_GESTIONAR: { codigo: 'roles.gestionar', modulo: 'usuarios', descripcion: 'Crear y modificar roles y su matriz de permisos' },
   DOCENTES_VER: { codigo: 'docentes.ver', modulo: 'docentes', descripcion: 'Consultar legajos docentes' },
   DOCENTES_GESTIONAR: { codigo: 'docentes.gestionar', modulo: 'docentes', descripcion: 'Registrar y modificar legajos docentes' },
+  CARGA_EXCEPCION: { codigo: 'carga.excepcion', modulo: 'cargos', descripcion: 'Autorizar excepciones de carga como directivo' },
+  HISTORIA_ACREDITAR: {codigo:'historia.acreditar',modulo:'cargos',descripcion:'Aplicar rectificaciones laborales acreditadas'},
   CARGOS_GESTIONAR: { codigo: 'cargos.gestionar', modulo: 'cargos', descripcion: 'Administrar cargos, cursos, espacios y designaciones' },
   CATALOGO_GESTIONAR: { codigo: 'catalogo.gestionar', modulo: 'licencias', descripcion: 'Administrar regímenes y tipos de licencia' },
   NOMENCLADOR_GESTIONAR: { codigo: 'nomenclador.gestionar', modulo: 'licencias', descripcion: 'Importar el nomenclador oficial y administrar las reglas de cada variante' },
@@ -24,9 +26,13 @@ export const PERMISOS = {
   REEMPLAZOS_VER: { codigo: 'reemplazos.ver', modulo: 'reemplazos', descripcion: 'Consultar reemplazos' },
   REEMPLAZOS_GESTIONAR: { codigo: 'reemplazos.gestionar', modulo: 'reemplazos', descripcion: 'Registrar y autorizar reemplazos' },
   ASISTENCIA_REGISTRAR: { codigo: 'asistencia.registrar', modulo: 'asistencias', descripcion: 'Registrar asistencia y novedades' },
+  ASISTENCIA_RECTIFICAR: { codigo: 'asistencia.rectificar', modulo: 'asistencias', descripcion: 'Rectificar asistencia con motivo' },
   ASISTENCIA_VER: { codigo: 'asistencia.ver', modulo: 'asistencias', descripcion: 'Consultar asistencia' },
   REPORTES_VER: { codigo: 'reportes.ver', modulo: 'reportes', descripcion: 'Consultar y exportar informes' },
   AUDITORIA_VER: { codigo: 'auditoria.ver', modulo: 'auditoria', descripcion: 'Consultar la auditoría' },
+  CIERRES_VER: { codigo: 'cierres.ver', modulo: 'cierres', descripcion: 'Consultar cierres mensuales y su preflight' },
+  CIERRES_CERRAR: { codigo: 'cierres.cerrar', modulo: 'cierres', descripcion: 'Cerrar o recerrar un mes con resumen consolidado' },
+  CIERRES_REABRIR: { codigo: 'cierres.reabrir', modulo: 'cierres', descripcion: 'Reabrir un mes cerrado con motivo e instrumento' },
   DATOS_SENSIBLES_VER: { codigo: 'datos_sensibles.ver', modulo: 'docentes', descripcion: 'Acceder a documentación médica y datos sensibles de terceros' },
 } as const;
 

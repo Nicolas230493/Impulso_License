@@ -1,3 +1,6 @@
+import Conciliacion from './Conciliacion';
+import Cierres from './Cierres';
+import { TramosMensuales } from './Tramos';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,7 +13,7 @@ import { Alerta, Boton, Campo, Cargando, Encabezado, Input, Insignia, Modal, Sel
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const fecha = (s?: string | null) => (s ? new Date(s).toLocaleDateString('es-AR', { timeZone: 'UTC' }) : '');
 
-type Pestana = 'tablero' | 'documentos' | 'actas' | 'importacion' | 'estructura';
+type Pestana = 'tablero' | 'documentos' | 'actas' | 'cierres' | 'importacion' | 'conciliacion' | 'estructura';
 
 export default function Secretaria() {
   const { puede } = useAuth();
@@ -18,7 +21,9 @@ export default function Secretaria() {
     { id: 'tablero', texto: 'Trámites', ver: puede(P.LICENCIAS_REVISAR, P.LICENCIAS_VER_TODAS) },
     { id: 'documentos', texto: 'IL-01 / IL-02 y planillas', ver: puede(P.REPORTES_VER) },
     { id: 'actas', texto: 'Actas de inasistencia', ver: puede(P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR) },
+    { id: 'cierres', texto: 'Cierre mensual', ver: puede(P.CIERRES_VER, P.CIERRES_CERRAR, P.CIERRES_REABRIR) },
     { id: 'importacion', texto: 'Importación', ver: puede(P.DOCENTES_GESTIONAR) },
+    { id: 'conciliacion', texto: 'Conciliación', ver: puede(P.DOCENTES_GESTIONAR) },
     { id: 'estructura', texto: 'Sedes, carreras y calendario', ver: puede(P.CARGOS_GESTIONAR, P.INSTITUCION_GESTIONAR) },
   ];
   const visibles = pestanas.filter((p) => p.ver);
@@ -37,7 +42,9 @@ export default function Secretaria() {
       {sel === 'tablero' && <TableroTramites />}
       {sel === 'documentos' && <Documentos />}
       {sel === 'actas' && <Actas />}
+      {sel === 'cierres' && <Cierres />}
       {sel === 'importacion' && <Importacion />}
+      {sel === 'conciliacion' && <Conciliacion />}
       {sel === 'estructura' && <EstructuraIES />}
     </>
   );
@@ -113,6 +120,7 @@ function Documentos() {
         </div>
         {error && <div className="mt-3"><Alerta mensajes={error} /></div>}
       </Tarjeta>
+      <TramosMensuales key={anio+'-'+mes} anio={anio} mes={mes}/>
       {il.isLoading ? <Cargando /> : il.error ? <Alerta mensajes={mensajesError(il.error)} /> : (
         <>
           {!!il.data!.observadas.length && (
@@ -191,7 +199,7 @@ function Actas() {
 // ───────── Importación ─────────
 
 interface Lote { id: string; tipo: 'PLANILLA_MENSUAL' | 'CONSTANCIA_SERVICIOS'; archivoNombre: string; estado: string; createdAt: string; resumen: Record<string, unknown> }
-interface Item { id: string; fila: number; dni: string | null; estado: string; problemas: string[]; datos: { apellido?: string; nombre?: string; nombreCompleto?: string; archivo?: string; constancia?: { apellidoNombre: string | null } | null } }
+interface Item { id: string; version:number; fila: number; dni: string | null; estado: string; problemas: string[]; datos: { designaciones?: {fila:number;unidad:string;fechaDesde?:string;existente?:boolean}[]; apellido?: string; nombre?: string; nombreCompleto?: string; archivo?: string; constancia?: { apellidoNombre: string | null } | null } }
 const COLOR_ITEM: Record<string, string> = {
   NUEVO: 'bg-emerald-50 text-emerald-700 ring-emerald-300', EXISTENTE: 'bg-sky-50 text-sky-700 ring-sky-300', CONFLICTO: 'bg-red-50 text-red-700 ring-red-300',
   APLICADO: 'bg-slate-100 text-slate-700 ring-slate-300', DESCARTADO: 'bg-slate-100 text-slate-400 ring-slate-200',
@@ -219,7 +227,7 @@ function Importacion() {
   return (
     <div className="space-y-4">
       <Tarjeta titulo="Importar documentación existente">
-        <p className="mb-3 text-sm text-slate-600">Analizar no guarda nada: arma una cola de revisión. Los conflictos (DNI ausente, nombres distintos, carreras sin cargar) se corrigen o descartan antes de aplicar.</p>
+        <p className="mb-3 text-sm text-slate-600">El análisis guarda el lote y sus incidencias para revisión. Los conflictos (DNI ausente, nombres distintos, carreras sin cargar) se corrigen o descartan antes de aplicar.</p>
         <div className="flex flex-wrap gap-3">
           <input ref={planillaRef} type="file" accept=".xlsx" hidden onChange={alElegir('planilla')} />
           <input ref={constRef} type="file" accept=".docx,.doc" multiple hidden onChange={alElegir('constancias')} />
@@ -249,13 +257,16 @@ function DetalleLote({ id, onVolver }: { id: string; onVolver: () => void }) {
   const qc = useQueryClient();
   const [error, setError] = useState<string[]>();
   const [editar, setEditar] = useState<Item>();
+  const [alta,setAlta]=useState('');
+  const [evidencia,acreditar]=useState('');
+  const pendiente=editar?.datos.designaciones?.find(d=>!d.existente&&!d.fechaDesde);
   const [form, setForm] = useState({ dni: '', apellido: '', nombre: '' });
   const q = useQuery({ queryKey: ['secretaria', 'importacion', id], queryFn: async () => (await api.get<Lote & { items: Item[] }>(`/secretaria/importaciones/${id}`)).data });
   const refrescar = () => qc.invalidateQueries({ queryKey: ['secretaria'] });
   const aplicar = useMutation({ mutationFn: async () => (await api.post<{ aplicados: number; errores: string[] }>(`/secretaria/importaciones/${id}/aplicar`)).data, onSuccess: refrescar, onError: (e) => setError(mensajesError(e)) });
   const descartar = useMutation({ mutationFn: async () => api.post(`/secretaria/importaciones/${id}/descartar`), onSuccess: () => { refrescar(); onVolver(); }, onError: (e) => setError(mensajesError(e)) });
   const corregir = useMutation({
-    mutationFn: async (body: object) => api.patch(`/secretaria/importaciones/${id}/items/${editar!.id}`, body),
+    mutationFn: async (body: object) => api.patch(`/secretaria/importaciones/${id}/items/${editar!.id}`, {...body,version:editar!.version,evidencia}),
     onSuccess: () => { setEditar(undefined); refrescar(); }, onError: (e) => setError(mensajesError(e)),
   });
   if (q.isLoading) return <Cargando />;
@@ -283,11 +294,13 @@ function DetalleLote({ id, onVolver }: { id: string; onVolver: () => void }) {
           { titulo: 'Estado', celda: (i) => <Insignia color={COLOR_ITEM[i.estado]}>{i.estado.toLowerCase()}</Insignia> },
           { titulo: 'Problemas', celda: (i) => <span className="text-xs text-red-700">{i.problemas.join('; ')}</span> },
           { titulo: '', celda: (i) => abierto && (i.estado === 'CONFLICTO' || i.estado === 'NUEVO' || i.estado === 'EXISTENTE') && (
-            <Boton variante="secundario" onClick={() => { setEditar(i); setForm({ dni: i.dni ?? '', apellido: i.datos.apellido ?? '', nombre: i.datos.nombre ?? '' }); }}>Revisar</Boton>
+            <Boton variante="secundario" onClick={() => { setAlta(''); acreditar(''); setEditar(i); setForm({ dni: i.dni ?? '', apellido: i.datos.apellido ?? '', nombre: i.datos.nombre ?? '' }); }}>Revisar</Boton>
           ) },
         ]} />
       <Modal abierto={!!editar} titulo={`Revisar fila ${editar?.fila ?? ''}`} onCerrar={() => setEditar(undefined)}>
         <div className="space-y-3">
+          <Campo etiqueta="Evidencia de la corrección o del descarte">{i=><Input id={i} required maxLength={160} value={evidencia} onChange={e=>acreditar(e.target.value)}/>}</Campo>
+          {pendiente && <Campo etiqueta={`Alta acreditada · fila ${pendiente.fila} · ${pendiente.unidad}`}>{i=><Input id={i} type="date" value={alta} onChange={e=>setAlta(e.target.value)}/>}</Campo>}
           {editar?.problemas.length ? <Alerta mensajes={editar.problemas} /> : null}
           <Campo etiqueta="DNI">{(i) => <Input id={i} value={form.dni} onChange={(e) => setForm({ ...form, dni: e.target.value })} />}</Campo>
           {l.tipo === 'PLANILLA_MENSUAL' && <>
@@ -295,8 +308,8 @@ function DetalleLote({ id, onVolver }: { id: string; onVolver: () => void }) {
             <Campo etiqueta="Nombre">{(i) => <Input id={i} value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} />}</Campo>
           </>}
           <div className="flex justify-between">
-            <Boton variante="secundario" cargando={corregir.isPending} onClick={() => corregir.mutate({ descartar: true })}>Descartar fila</Boton>
-            <Boton cargando={corregir.isPending} onClick={() => corregir.mutate(l.tipo === 'PLANILLA_MENSUAL' ? form : { dni: form.dni })}>Guardar corrección</Boton>
+            <Boton variante="secundario" disabled={!evidencia.trim()} cargando={corregir.isPending} onClick={() => corregir.mutate({ descartar: true })}>Descartar fila</Boton>
+            <Boton disabled={!evidencia.trim()} cargando={corregir.isPending} onClick={() => corregir.mutate(l.tipo === 'PLANILLA_MENSUAL' ? {...form,filaAlta:pendiente?.fila,altaConfirmada:alta||undefined} : { dni: form.dni })}>Guardar corrección</Boton>
           </div>
         </div>
       </Modal>

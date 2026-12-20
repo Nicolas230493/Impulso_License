@@ -12,6 +12,9 @@ import { etiquetasTramite, resumenTramos, SolicitudParaTramite } from './tramite
 type Regla = Parameters<typeof etiquetasTramite>[1]['regla'];
 
 describe('DNI de las planillas', () => {
+  it.each([12345678.5,'12.3.45678','-12345678'])('no normaliza una identidad ambigua %p',x=>{
+    expect(normalizarDni(x).dni).toBeNull();
+  });
   it.each([
     ['21.622.572.', '21622572'],
     ['21,622,572', '21622572'],

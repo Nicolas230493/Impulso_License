@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {loginCompleto} from './primer-ingreso.mjs';
+const api=process.env.API_URL;
+assert.equal(process.env.NODE_ENV,'test');
+assert.equal(api,'http://127.0.0.1:'+process.env.PORT+'/api');
+async function req(token,method,path,body){
+  const headers={'Content-Type':'application/json','X-Requested-With':'EduLicencias'};
+  if(token)headers.Authorization='Bearer '+token;
+  const r=await fetch(api+path,{method,headers,body:JSON.stringify(body)});
+  return {status:r.status,data:r.status===204?null:await r.json()};
+}
+const login=async email=>(await loginCompleto(req,email,process.env.SEED_ADMIN_PASSWORD)).data.accessToken;
+const secretaria=await login('secretaria@demo.edu.ar');
+const admin=await login('admin@demo.edu.ar');
+const docente=await login('laura.garcia@demo.edu.ar');
+const base='/asistencias/',fecha='2026-03-02',q='?desde='+fecha+'&hasta='+fecha;
+async function verificar(token,method,path,body,status=200){
+  const r=await req(token,method,path,body);
+  assert.equal(r.status,status);
+  console.log('✔',method,path.split('?')[0],status);
+  return r.data;
+}
+await verificar(docente,'GET',base+'obligaciones'+q,undefined,403);
+const filas=await verificar(secretaria,'GET',base+'obligaciones'+q);
+const x=filas.filas.find(x=>x.registrable);
+assert(x);
+const r={designacionId:x.designacionId,obligacionId:x.obligacionId,version:0,estado:'PRESENTE',tardanza:5};
+const lote={fecha,clave:randomUUID(),registros:[r]};
+await verificar(secretaria,'POST',base+'lote',{...lote,registros:[r,r]},400);
+const recibo=await verificar(secretaria,'POST',base+'lote',lote,201);
+assert.deepEqual(await verificar(secretaria,'POST',base+'lote',lote,201),recibo);
+const rectificar=base+recibo[0].id+'/rectificar';
+const dto={...r,fecha,version:1,motivo:'Revisión sintética',tardanza:10};
+await verificar(secretaria,'POST',rectificar,dto,403);
+await verificar(admin,'POST',rectificar,dto,201);
+await verificar(admin,'POST',rectificar,dto,409);
+const historial=await verificar(secretaria,'GET',base+recibo[0].id+'/historial');
+assert.equal(historial.historial.length,2);
+const evento={fecha,fechaHasta:'2026-03-04',tipo:'ASUETO',descripcion:'Prueba'};
+await verificar(secretaria,'POST','/calendario',evento,403);
+const impacto=await verificar(admin,'POST','/calendario/impacto',evento,201);
+assert.equal(impacto.asistencias,1);
+const creado=await verificar(admin,'POST','/calendario',evento,201);
+const conflictos=await verificar(secretaria,'GET',base+'conflictos'+q);
+assert(conflictos.filas.some(y=>y.registro?.id===recibo[0].id));
+await verificar(admin,'PATCH','/calendario/'+creado.id,{...evento,version:1,motivo:'Revisado',activo:false});
+const total=await verificar(secretaria,'GET',base+'resumen'+q);
+assert.equal(total.resumen.tardanzaMin,10);
+await verificar(admin,'GET','/calendario'+q);

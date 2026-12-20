@@ -35,6 +35,10 @@ export class DiaNoLaborableDto {
 }
 
 export class CorreccionItemDto {
+  @IsOptional() @IsInt() @Min(1) version?: number;
+  @IsOptional() @IsString() @MaxLength(160) evidencia?: string;
+  @IsOptional() @IsInt() @Min(1) filaAlta?: number;
+  @IsOptional() @IsDateString() altaConfirmada?: string;
   @IsOptional() @IsString() @MaxLength(20) dni?: string;
   @IsOptional() @IsString() @MaxLength(100) apellido?: string;
   @IsOptional() @IsString() @MaxLength(100) nombre?: string;
@@ -60,6 +64,8 @@ export class NotaElevacionDto {
 }
 
 export class ConstanciaServiciosDto {
+  @IsOptional() @IsDateString() corte?: string;
+  @IsOptional() @IsBoolean() vistaPrevia?: boolean;
   /** A pedido del interesado: fecha de emisión (por defecto hoy). */
   @IsOptional() @IsDateString() fecha?: string;
 }

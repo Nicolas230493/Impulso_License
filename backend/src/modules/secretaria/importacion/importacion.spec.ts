@@ -81,6 +81,7 @@ describe('planilla mensual', () => {
     expect(anioDivision('1')).toEqual({ anio: 1, division: null });
     expect(fechaEnTexto('1655/25 (15/04/25 - Cont)')).toBe('2025-04-15');
     expect(fechaEnTexto('2025-1455-29-1655')).toBeNull();
+    expect(fechaEnTexto('01/02/25 o 02/02/25')).toBeNull();
   });
 
   const ctx = (extra: Partial<ContextoAnalisis> = {}): ContextoAnalisis => ({ docentesPorDni: new Map(), carreras: new Set(['PEP']), ...extra });
@@ -121,6 +122,13 @@ describe('planilla mensual', () => {
     expect(r.items[0].estado).toBe('EXISTENTE');
     expect(r.items[0].datos.designaciones.map((d) => d.existente)).toEqual([true, false]);
     expect(r.resumen.designacionesNuevas).toBe(1);
+  });
+
+  it('B13 mantiene una asignación repetida en conflicto',()=>{
+    const fila=f(1,'A, B','30000001');
+    const r=analizarPlanilla([fila,{...fila,fila:2}],ctx());
+    expect(r.items[0].estado).toBe('CONFLICTO');
+    expect(r.items[0].datos.originales).toHaveLength(2);
   });
 
   it('avisa si el docente supera 32 horas cátedra', () => {

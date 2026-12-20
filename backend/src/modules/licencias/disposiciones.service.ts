@@ -1,4 +1,5 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Tramo } from '../cargos/tramos';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, SerieDisposicion } from '@prisma/client';
 import PDFDocument from 'pdfkit';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -74,6 +75,7 @@ export class DisposicionesService {
     const s = await this.prisma.solicitudLicencia.findFirst({
       where: { id: solicitudId, institucionId: a.institucionId },
       include: {
+        coberturaAprobada: {select:{datos:true}},
         institucion: true,
         docente: true,
         reconocimientos: { orderBy: { createdAt: 'asc' } },
@@ -92,6 +94,10 @@ export class DisposicionesService {
     const organo = organoQueDispone(s.institucion.tituloAutoridad);
     if (!disp) throw new NotFoundException('La solicitud no tiene disposición');
 
+    const fuentes=s.coberturaAprobada?.datos as unknown as {designacionId:string;tramos:Tramo[]}[]|undefined;
+    if(!Array.isArray(fuentes)||fuentes.length!==s.designaciones.length||fuentes.some(x=>
+      !s.designaciones.some(d=>d.designacionId===x.designacionId)||!x.tramos[0]?.revista||!x.tramos[0]?.cargo))
+      throw new ConflictException('La disposición requiere una cobertura aprobada verificable');
     const tramos = Array.isArray(s.tramosHaberes) ? (s.tramosHaberes as { dias: number; pct: number }[]) : [];
     const pago = tramos.length
       ? tramos.map((t) => `${t.dias} días con el ${t.pct} % de haberes`).join(' y ')
@@ -124,8 +130,8 @@ export class DisposicionesService {
           ? `Justificar la inasistencia de ${s.docente.apellido}, ${s.docente.nombre} por ${motivoTexto} desde el ${fechaLarga(s.fechaDesde)} ${hastaTexto}, ${pago}, en las siguientes designaciones:`
           : `Conceder a ${s.docente.apellido}, ${s.docente.nombre} licencia por ${motivoTexto} desde el ${fechaLarga(s.fechaDesde)} ${hastaTexto}, ${pago}, en las siguientes designaciones:`);
       for (const d of s.designaciones) {
-        const g = d.designacion;
-        doc.text(`• ${g.cargo.nombre}${g.espacio ? ` – ${g.espacio.nombre}` : ''}${g.curso ? ` – ${g.curso.nombre}` : ''}, ${REVISTA[d.revista ?? g.situacionRevista] ?? ''}` +
+        const g=fuentes.find(x=>x.designacionId===d.designacionId)!.tramos[0];
+        doc.text(`• ${g.cargo}${g.materia ? ` – ${g.materia}` : ''}${d.designacion.curso ? ` – ${d.designacion.curso.nombre}` : ''}, ${REVISTA[g.revista!] ?? ''}` +
           `${d.variante ? ` (código ${d.variante.codigo}, encuadre ${d.variante.encuadreLegal ?? '—'})` : ''}.`, { indent: 18 });
       }
       doc.moveDown(0.5).font('Helvetica-Bold').text('Artículo 2.º: ', { continued: true }).font('Helvetica').text('Notificar al interesado, registrar y archivar.');

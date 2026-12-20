@@ -24,7 +24,8 @@ async function bootstrap() {
   });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   app.enableShutdownHooks();
-  await app.listen(e.PORT);
+  if (e.NODE_ENV === 'test') await app.listen(e.PORT, '127.0.0.1');
+  else await app.listen(e.PORT);
   Logger.log(`Impulso License API escuchando en el puerto ${e.PORT} (${e.NODE_ENV})`, 'Bootstrap');
 }
 bootstrap().catch((err) => {

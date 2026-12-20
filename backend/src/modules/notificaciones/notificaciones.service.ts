@@ -1,3 +1,4 @@
+import { proyectarObligaciones } from '../asistencias/obligaciones';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Prisma, TipoNotificacion } from '@prisma/client';
@@ -120,20 +121,29 @@ export class NotificacionesService {
   @Cron('30 7 * * *', { timeZone: 'America/Argentina/Buenos_Aires' })
   async detectarAbandono(fecha = hoy()) {
     const desde = sumarDias(fecha, -21);
-    const regs = await this.prisma.asistencia.findMany({
-      where: { fecha: { gte: desde, lt: fecha } },
-      select: { institucionId: true, docenteId: true, fecha: true, estado: true, aviso: true, docente: { select: { apellido: true, nombre: true } } },
-      orderBy: { fecha: 'asc' },
-    });
-    const porDocente = new Map<string, typeof regs>();
-    for (const r of regs) porDocente.set(r.docenteId, [...(porDocente.get(r.docenteId) ?? []), r]);
+    const instituciones=await this.prisma.institucion.findMany({where:{activa:true},select:{id:true}});
+    let avisos=0;
+    for(const {id} of instituciones) avisos+=await this.revisarRachas(id,desde,sumarDias(fecha,-1));
+    return avisos;
+  }
+
+  private async revisarRachas(id:string,desde:Date,hasta:Date){
+    const filas=await proyectarObligaciones(this.prisma,id,desde,hasta);
+    const porDocente=new Map<string,typeof filas>();
+    for(const x of filas){
+      if(!x.aplica&&!x.conflictos.length)continue;
+      const lista=porDocente.get(x.docente.id)??[];
+      lista.push(x);porDocente.set(x.docente.id,lista);
+    }
     let avisos = 0;
     for (const [docenteId, lista] of porDocente) {
-      const racha = rachaSinAviso(lista.map((r) => ({ fecha: formatoISO(r.fecha), sinAviso: r.estado === 'AUSENTE' && r.aviso === 'SIN_AVISO' })));
+      const dias=new Map<string,boolean>();
+      for(const r of lista)dias.set(r.fecha,(dias.get(r.fecha)??true)&&!r.conflictos.length&&r.clasificacion==='AUSENTE'&&!r.registro?.justificada&&r.registro?.aviso==='SIN_AVISO');
+      const racha=rachaSinAviso([...dias].map(([fecha,sinAviso])=>({fecha,sinAviso})));
       if (racha.dias < 5) continue;
       const clave = `${docenteId}:${racha.desde}`;
       if (await this.yaNotificado('ABANDONO_SERVICIO', clave)) continue;
-      const { institucionId, docente } = lista[0];
+      const institucionId=id, docente=lista[0].docente;
       const destinatarios = [...(await this.usuariosConPermiso(institucionId, P.REINCORPORACIONES_REGISTRAR)), ...(await this.usuariosConPermiso(institucionId, P.AUTORIZACIONES_DECIDIR))];
       await this.notificar(destinatarios, {
         tipo: 'ABANDONO_SERVICIO', titulo: `Posible abandono de servicio: ${docente.apellido}, ${docente.nombre}`,

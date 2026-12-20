@@ -7,7 +7,7 @@ import ExcelJS from 'exceljs';
 
 // Lee backend/.env (SEED_ADMIN_PASSWORD, API_URL) sin pisar variables ya definidas: el mismo comando sirve en
 // Linux y en Windows, sin anteponer VARIABLE=valor. Requiere Node 20.12+ (en versiones anteriores, definirlas a mano).
-import { loginCompleto } from './primer-ingreso.mjs';
+import { loginCompleto, ventanaNueva } from './primer-ingreso.mjs';
 try { process.loadEnvFile(new URL('../.env', import.meta.url)); } catch { /* sin .env o Node sin loadEnvFile */ }
 const API = process.env.API_URL ?? 'http://127.0.0.1:3000/api';
 const PASSWORD = process.env.SEED_ADMIN_PASSWORD;
@@ -127,6 +127,7 @@ ok((await req(gestor.token, 'POST', `/usuarios/${usuarios.find((u) => u.email ==
 ok((await req(gestor.token, 'POST', '/auth/cambiar-password', { actual: pwGestor, nueva: 'GestorNueva2026y' })).status === 204, 'gestor cambia su contraseña');
 ok((await req(gestor.token, 'GET', '/auth/me')).status === 401, '[17] access token emitido antes del cambio de contraseña → 401');
 
+await ventanaNueva(); // Aislar las comprobaciones de límites de las altas del fixture.
 const victima = 'diego.romero@demo.edu.ar';
 for (let i = 0; i < 5; i++) await req(null, 'POST', '/auth/login', { email: victima, password: 'Incorrecta123' });
 let t0 = Date.now();

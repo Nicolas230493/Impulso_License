@@ -65,14 +65,32 @@ fd.append('archivo', new Blob([await wb.xlsx.writeBuffer()], { type: 'applicatio
 const lote = await req(secretaria, 'POST', '/secretaria/importaciones/planilla-mensual', fd, true);
 ok(lote.status === 200 && lote.data.items?.length === 3, 'analiza la planilla: agrupa por DNI (3 docentes)', lote.data);
 const items = lote.data.items ?? [];
-const ana = items.find((i) => i.dni === '40111222'), juan = items.find((i) => i.fila && i.estado === 'CONFLICTO'), lauraItem = items.find((i) => i.dni === '23456789');
-ok(ana?.estado === 'NUEVO', 'docente nuevo sin conflictos', ana);
+const ana = items.find((i) => i.dni === '40111222'), juan = items.find((i) => i.problemas.some(p=>/DNI/.test(p))), lauraItem = items.find((i) => i.dni === '23456789');
+ok(ana?.estado === 'CONFLICTO' && ana.problemas.some(p=>p.includes('alta')), 'alta sin fecha pendiente de conciliación', ana);
 ok(!!juan && juan.problemas.some((p) => /DNI/.test(p)), 'DNI con dígitos de más → conflicto en la cola de revisión', juan);
-ok(lauraItem?.estado === 'EXISTENTE', 'docente existente reconocido por DNI', lauraItem);
+ok(!!lauraItem?.datos.docenteId, 'docente existente reconocido por DNI', lauraItem);
+const repetido=await req(secretaria,'POST','/secretaria/importaciones/planilla-mensual',fd,true);
+ok(repetido.data.id===lote.data.id,'el mismo contenido conserva su lote y sus incidencias');
+ok((await req(laura,'GET','/conciliacion')).status===403,'la bandeja exige permiso específico de gestión');
+const casos=await req(secretaria,'GET','/conciliacion?estado=PENDIENTE');
+ok(casos.data.some(c=>c.itemId===juan.id && c.clase==='IDENTIDAD'),'la identidad dudosa aparece en conciliación');
 const antes = await req(secretaria, 'GET', '/docentes?buscar=40111222');
 ok(antes.status === 200 && JSON.stringify(antes.data).indexOf('40111222') === -1, 'analizar no crea docentes', antes.data);
-const corr = await req(secretaria, 'PATCH', `/secretaria/importaciones/${lote.data.id}/items/${juan?.id}`, { dni: '40111223' });
+const sinFuente=await req(secretaria,'PATCH',`/secretaria/importaciones/${lote.data.id}/items/${juan.id}`,{dni:'40111223'});
+ok(sinFuente.status===400,'requiere evidencia para cambiar identidad');
+const identidad=await req(secretaria,'PATCH',`/secretaria/importaciones/${lote.data.id}/items/${juan.id}`,
+  {evidencia:'Acta sintética',filaAlta:juan.datos.designaciones[0].fila,altaConfirmada:'2026-03-02'});
+ok(identidad.data.items.find(i=>i.id===juan.id)?.estado==='CONFLICTO','una fecha no resuelve la identidad pendiente');
+const obsoleta=await req(secretaria,'PATCH',`/secretaria/importaciones/${lote.data.id}/items/${juan.id}`,{version:juan.version,dni:'40111223',evidencia:'Libro sintético'});
+ok(obsoleta.status===409,'no aplica sobre una fila que cambió');
+const corr = await req(secretaria, 'PATCH', `/secretaria/importaciones/${lote.data.id}/items/${juan?.id}`, { dni: '40111223', evidencia:'Acta sintética' });
 ok(corr.status === 200, 'corrección manual del DNI', corr.data);
+for (const item of [ana,corr.data.items.find(i=>i.id===juan.id),lauraItem]) {
+  for (const d of item.datos.designaciones.filter(d=>!d.fechaDesde&&!d.existente)) {
+    const respuesta=await req(secretaria,'PATCH',`/secretaria/importaciones/${lote.data.id}/items/${item.id}`,{evidencia:'Acta sintética',filaAlta:d.fila,altaConfirmada:'2026-03-02'});
+    ok(respuesta.status===200,'confirma solo la fecha de la fila revisada',respuesta.data);
+  }
+}
 const aplicado = await req(secretaria, 'POST', `/secretaria/importaciones/${lote.data.id}/aplicar`);
 ok(aplicado.status === 200 && aplicado.data.aplicados >= 2 && !aplicado.data.errores.length, 'aplica lo que no tiene conflictos', aplicado.data);
 const buscados = await req(secretaria, 'GET', '/docentes?buscar=PRUEBA');
@@ -89,6 +107,8 @@ for (const p of ['il1', 'il2']) {
   ok(esPdf(await req(secretaria, 'GET', `/secretaria/documentos/il/${p}/pdf?anio=${anio}&mes=${mes}`)), `${p.toUpperCase()}: PDF`);
 }
 ok((await req(secretaria, 'GET', '/secretaria/documentos/il/il3')).status === 400, 'planilla IL inexistente → 400');
+const tramos=await req(secretaria,'GET',`/secretaria/documentos/planilla-mensual/tramos?anio=${anio}&mes=3`);
+ok(tramos.status===200 && tramos.data.some(f=>f.tramos.some(t=>t.periodoId)),'vista temporal mensual');
 ok(esXlsx(await req(secretaria, 'GET', `/secretaria/documentos/planilla-mensual?anio=${anio}&mes=3`)), 'planilla mensual en Excel');
 if (docAna) {
   ok(esPdf(await req(secretaria, 'POST', `/secretaria/documentos/docentes/${docAna.id}/constancia`, {})), 'constancia de servicios en PDF');

@@ -1,3 +1,4 @@
+import { Tramos } from '../Tramos';
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -137,6 +138,15 @@ export default function SolicitudDetalle() {
             </ul>
           </Tarjeta>
 
+          {s.coberturaLaboral && <Tarjeta titulo="Cobertura laboral por designación">
+            {s.revisionPendiente && <Alerta>Hay una rectificación pendiente de revisión. Se conserva la decisión original.</Alerta>}
+            <Tramos filas={s.coberturaLaboral}/>
+            {s.coberturaAprobada && <details className="mt-3">
+              <summary className="cursor-pointer font-medium">Historial al aprobar · {fechaHora(s.coberturaAprobada.fecha)}</summary>
+              <Tramos filas={s.coberturaAprobada.datos}/>
+            </details>}
+          </Tarjeta>}
+
           {s.evaluacion && (
             <Tarjeta titulo="Evaluación según la Ley 647-E">
               <p className="mb-2 text-sm text-slate-700">{s.evaluacion.diasPedidos} {UNIDAD[s.evaluacion.regla.unidad]}
@@ -146,6 +156,8 @@ export default function SolicitudDetalle() {
               {s.evaluacion.admisible && !s.evaluacion.advertencias.length && <p className="text-xs text-emerald-700">Cumple los topes y requisitos.</p>}
             </Tarjeta>
           )}
+
+          {s.motivoNomenclador && <DesgloseSaldo solicitudId={s.id} version={s.version} />}
 
           {s.motivoNomenclador?.codigo === '1.2' && <TramosLargo solicitudId={s.id} version={s.version} puedeAgregar={a.cargarDictamen || a.cargarResolucion || puede(P.LICENCIAS_REVISAR)} onCambio={() => qc.invalidateQueries({ queryKey: ['solicitud', s.id] })} />}
           {puede(P.LICENCIAS_REVISAR) && ['ELEVADA', 'PENDIENTE_DICTAMEN', 'EN_REVISION', 'AUTORIZADA'].includes(s.estado) && <NotaElevacion solicitudId={s.id} numero={s.numero} />}
@@ -491,5 +503,46 @@ function NotaElevacion({ solicitudId, numero }: { solicitudId: string; numero: s
         </form>
       </Modal>
     </>
+  );
+}
+
+// ───────── SPEC-003: simulación sin efectos, conflictos y saldo asentado ─────────
+
+interface Simulacion {
+  reglas: { designacionId: string; congelada: boolean; version: number | null; vigenciaDesde: string | null }[];
+  periodos: { efectivo: { desde: string; hasta: string } | null; mesInicioIL: string; incidenciaCivil: { mes: string; dias: number }[] };
+  saldo: { neto: number; movimientos: { tipo: string; dias: number; unidad: string; fecha: string; creado: string }[] };
+  reservado: boolean;
+}
+interface Conflictos {
+  superposiciones: { id: string; numero: string; estado: string; fechaDesde: string; fechaHasta: string; definitiva: boolean }[];
+  incidencias: { id: string; clase: string; estado: string }[];
+  coberturaPendiente: boolean;
+  mesesCerrados: string[];
+}
+const TIPO_MOVIMIENTO: Record<string, string> = { CONSUMO: 'Consumo', REVERSION: 'Reversión', AJUSTE: 'Ajuste', MIGRACION: 'Saldo migrado' };
+
+function DesgloseSaldo({ solicitudId, version }: { solicitudId: string; version: number }) {
+  const sim = useQuery({ queryKey: ['solicitud', solicitudId, 'simulacion', version], queryFn: async () => (await api.get<Simulacion>(`/solicitudes/${solicitudId}/simulacion`)).data });
+  const conf = useQuery({ queryKey: ['solicitud', solicitudId, 'conflictos', version], queryFn: async () => (await api.get<Conflictos>(`/solicitudes/${solicitudId}/conflictos`)).data });
+  if (sim.isLoading || conf.isLoading) return <Tarjeta titulo="Desglose y saldo"><Cargando /></Tarjeta>;
+  if (sim.isError) return <Tarjeta titulo="Desglose y saldo"><Alerta mensajes={mensajesError(sim.error)} /></Tarjeta>;
+  const x = sim.data!, c = conf.data;
+  const versiones = [...new Set(x.reglas.map((r) => (r.version ? `v${r.version}${r.congelada ? ' (congelada)' : ''}` : 'sin congelar (dato anterior)')))];
+  return (
+    <Tarjeta titulo="Desglose y saldo">
+      <div className="space-y-2 text-sm text-slate-700">
+        <p>Regla aplicada: {versiones.join(', ')}. Una versión posterior del nomenclador no reinterpreta esta solicitud.</p>
+        <p>Días por mes calendario: {x.periodos.incidenciaCivil.map((m) => `${m.mes}: ${m.dias}`).join(' · ') || '—'} · Mes de inicio (IL): {x.periodos.mesInicioIL}</p>
+        <p>Saldo asentado: <strong>{x.saldo.neto}</strong> {x.saldo.movimientos.map((m) => `${TIPO_MOVIMIENTO[m.tipo] ?? m.tipo} ${m.dias > 0 ? '+' : ''}${m.dias}`).join(' · ')}</p>
+        {c?.mesesCerrados.length ? <Alerta tipo="info">Alcanza meses cerrados ({c.mesesCerrados.join(', ')}): cambiar días requiere reabrirlos.</Alerta> : null}
+        {c?.superposiciones.map((o) => (
+          <p key={o.id} className={`rounded-md px-2 py-1 text-xs ring-1 ${o.definitiva ? 'bg-red-50 text-red-800 ring-red-200' : 'bg-amber-50 text-amber-900 ring-amber-200'}`}>
+            Se superpone con {o.numero} ({o.definitiva ? 'definitiva' : 'en trámite'}) del {fecha(o.fechaDesde)} al {fecha(o.fechaHasta)}</p>
+        ))}
+        {c?.incidencias.length ? <p className="text-xs text-amber-800">Casos de revisión abiertos: {c.incidencias.map((i) => i.clase).join(', ')}</p> : null}
+        {c?.coberturaPendiente && <p className="text-xs text-amber-800">La cobertura laboral tiene huecos o datos sin acreditar.</p>}
+      </div>
+    </Tarjeta>
   );
 }

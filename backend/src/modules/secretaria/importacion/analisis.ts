@@ -30,6 +30,7 @@ export interface ItemAnalizado {
     apellido: string;
     nombre: string;
     filas: number[];
+    originales: FilaPlanilla[];
     designaciones: DesignacionImportada[];
     avisos: string[];
     docenteId?: string;
@@ -48,7 +49,7 @@ export interface ContextoAnalisis {
   carreras: Set<string>;
 }
 
-const claveNombre = (n: string) => sinTildes(n).replace(/[^a-z ]/g, '').split(/\s+/).filter(Boolean).sort().join(' ');
+export const claveNombre = (n: string) => sinTildes(n).replace(/[^a-z ]/g, '').split(/\s+/).filter(Boolean).sort().join(' ');
 const claveDesignacion = (d: { unidad: string; carrera: string | null; revista: string | null }) =>
   `${sinTildes(d.unidad)}|${(d.carrera ?? '').toUpperCase()}|${d.revista ?? ''}`;
 
@@ -111,7 +112,7 @@ export function analizarPlanilla(filas: FilaPlanilla[], ctx: ContextoAnalisis) {
     const vistas = new Set<string>();
     for (const d of designaciones) {
       const k = `${claveDesignacion(d)}|${d.anio}|${d.division}`;
-      if (vistas.has(k)) avisos.push(`Fila ${d.fila}: designación repetida (${d.unidad})`);
+      if (vistas.has(k)) problemas.push(`Fila ${d.fila}: designación repetida (${d.unidad})`);
       vistas.add(k);
     }
     const horas = designaciones.filter((d) => !d.existente).reduce((t, d) => t + (d.horas ?? 0), 0);
@@ -121,7 +122,7 @@ export function analizarPlanilla(filas: FilaPlanilla[], ctx: ContextoAnalisis) {
       fila: g.filas[0].fila, dni: g.dni,
       estado: problemas.length ? 'CONFLICTO' : existente ? 'EXISTENTE' : 'NUEVO',
       problemas,
-      datos: { nombreCompleto, apellido: partes.apellido, nombre: partes.nombre, filas: g.filas.map((f) => f.fila), designaciones, avisos, docenteId: existente?.id },
+      datos: { originales:g.filas, nombreCompleto, apellido: partes.apellido, nombre: partes.nombre, filas: g.filas.map((f) => f.fila), designaciones, avisos, docenteId: existente?.id },
     });
   }
   items.sort((a, b) => a.fila - b.fila);

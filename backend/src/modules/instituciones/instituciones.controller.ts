@@ -1,3 +1,4 @@
+import { eventos, guardarEvento } from '../asistencias/calendario';
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { IsDateString, IsEmail, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -5,7 +6,7 @@ import { AuditoriaService } from '../auditoria/auditoria.service';
 import { Actor, ActorActual } from '../../common/actor';
 import { RequierePermisos } from '../../common/decoradores';
 import { P } from '../../common/permisos';
-import { parseFecha } from '../../common/fechas';
+import { formatoISO } from '../../common/fechas';
 
 class ActualizarInstitucionDto {
   @IsOptional() @IsString() @MaxLength(200) nombre?: string;
@@ -53,18 +54,13 @@ export class InstitucionesController {
   @Get('feriados')
   feriados(@ActorActual() a: Actor, @Query('anio') anio?: string) {
     const y = Number(anio) || new Date().getFullYear();
-    return this.prisma.feriado.findMany({
-      where: { institucionId: a.institucionId, fecha: { gte: new Date(Date.UTC(y, 0, 1)), lt: new Date(Date.UTC(y + 1, 0, 1)) } },
-      orderBy: { fecha: 'asc' },
-    });
+    return eventos(this.prisma,a.institucionId,new Date(Date.UTC(y,0,1)),new Date(Date.UTC(y,11,31)));
   }
 
   @Post('feriados')
   @RequierePermisos(P.INSTITUCION_GESTIONAR)
   async crearFeriado(@ActorActual() a: Actor, @Body() dto: FeriadoDto) {
-    const f = await this.prisma.feriado.create({ data: { institucionId: a.institucionId, fecha: parseFecha(dto.fecha), descripcion: dto.descripcion } });
-    await this.auditoria.registrar(a, 'CREAR', 'feriado', f.id, null, f);
-    return f;
+    return guardarEvento(this.prisma,this.auditoria,a,dto);
   }
 
   @Delete('feriados/:id')
@@ -72,7 +68,7 @@ export class InstitucionesController {
   @RequierePermisos(P.INSTITUCION_GESTIONAR)
   async borrarFeriado(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string) {
     const f = await this.prisma.feriado.findFirstOrThrow({ where: { id, institucionId: a.institucionId } });
-    await this.prisma.feriado.delete({ where: { id } });
-    await this.auditoria.registrar(a, 'ELIMINAR', 'feriado', id, f, null);
+    await guardarEvento(this.prisma,this.auditoria,a,{...f,fecha:formatoISO(f.fecha),fechaHasta:f.fechaHasta?formatoISO(f.fechaHasta):undefined,
+      sedeId:f.sedeId??undefined,motivo:'Baja desde feriados',activo:false},id);
   }
 }

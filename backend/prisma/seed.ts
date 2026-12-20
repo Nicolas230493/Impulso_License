@@ -57,24 +57,25 @@ const ROLES: Record<string, { nombre: string; descripcion: string; permisos: str
     nombre: 'Secretaría',
     descripcion: 'Registra docentes y cargos, recibe y verifica solicitudes y emite los informes de la ley',
     permisos: [P.DOCENTES_VER, P.DOCENTES_GESTIONAR, P.CARGOS_GESTIONAR, P.LICENCIAS_CARGAR, P.LICENCIAS_VER_TODAS, P.LICENCIAS_REVISAR,
-      P.AUTORIZACIONES_DECIDIR, P.ASISTENCIA_REGISTRAR, P.ASISTENCIA_VER, P.REEMPLAZOS_VER, P.REPORTES_VER],
+      P.AUTORIZACIONES_DECIDIR, P.ASISTENCIA_REGISTRAR, P.ASISTENCIA_VER, P.REEMPLAZOS_VER, P.REPORTES_VER, P.CIERRES_VER, P.CIERRES_CERRAR],
   },
   DIRECTIVO: {
     nombre: 'Directivo',
     descripcion: 'Autoriza o rechaza licencias y supervisa reemplazos',
-    permisos: [P.DOCENTES_VER, P.LICENCIAS_VER_TODAS, P.AUTORIZACIONES_DECIDIR, P.REEMPLAZOS_VER, P.REEMPLAZOS_GESTIONAR, P.ASISTENCIA_VER, P.REPORTES_VER],
+    // Reabre el directivo: separado de quien cierra (Secretaría).
+    permisos: [P.DOCENTES_VER, P.LICENCIAS_VER_TODAS, P.AUTORIZACIONES_DECIDIR, P.REEMPLAZOS_VER, P.REEMPLAZOS_GESTIONAR, P.ASISTENCIA_VER, P.REPORTES_VER, P.CIERRES_VER, P.CIERRES_REABRIR],
   },
   RRHH: {
     nombre: 'Administración / RR.HH.',
     descripcion: 'Administra legajos, regímenes, reincorporaciones e informes',
     permisos: [P.DOCENTES_VER, P.DOCENTES_GESTIONAR, P.CARGOS_GESTIONAR, P.CATALOGO_GESTIONAR, P.NOMENCLADOR_GESTIONAR, P.CIRCUITOS_GESTIONAR, P.LICENCIAS_CARGAR,
       P.LICENCIAS_VER_TODAS, P.LICENCIAS_REVISAR, P.REINCORPORACIONES_REGISTRAR, P.REEMPLAZOS_VER, P.REEMPLAZOS_GESTIONAR,
-      P.ASISTENCIA_VER, P.REPORTES_VER, P.DATOS_SENSIBLES_VER],
+      P.ASISTENCIA_VER, P.REPORTES_VER, P.DATOS_SENSIBLES_VER, P.CIERRES_VER],
   },
   SUPERVISOR: {
     nombre: 'Representante legal / Supervisión',
     descripcion: 'Consulta información institucional, supervisa trámites e interviene en circuitos',
-    permisos: [P.DOCENTES_VER, P.LICENCIAS_VER_TODAS, P.AUTORIZACIONES_DECIDIR, P.REEMPLAZOS_VER, P.ASISTENCIA_VER, P.REPORTES_VER, P.AUDITORIA_VER],
+    permisos: [P.DOCENTES_VER, P.LICENCIAS_VER_TODAS, P.AUTORIZACIONES_DECIDIR, P.REEMPLAZOS_VER, P.ASISTENCIA_VER, P.REPORTES_VER, P.AUDITORIA_VER, P.CIERRES_VER],
   },
 };
 
@@ -234,15 +235,19 @@ async function main() {
     docentes[x.legajo] = doc.id;
   }
   const desig = async (legajo: string, espacio: string, curso: string, horas: number, horarios: [number, string, string][], revista: 'TITULAR' | 'SUPLENTE' = 'TITULAR') =>
-    prisma.designacion.create({
+    prisma.$transaction(async tx => {
+      const g=await tx.designacion.create({
       data: {
         docenteId: docentes[legajo], cargoId: cargos['PROF-HC'], espacioCurricularId: espacios[espacio], cursoId: cursos[curso], turno: 'MANANA',
         // La fecha de inicio es la toma de posesión: de ella sale la antigüedad en el cargo y como titular (arts. 318 y 331).
         // El titular conserva el cargo desde su ingreso; el suplente lo toma al comenzar el ciclo.
+        periodos: {create: {alta: revista === 'TITULAR' ? d(docentesData.find((x) => x.legajo === legajo)!.ingreso) : d(`${ciclo}-03-01`), revista, horas, origen:'seed'}},
         situacionRevista: revista, horasCatedra: horas,
         fechaDesde: revista === 'TITULAR' ? d(docentesData.find((x) => x.legajo === legajo)!.ingreso) : d(`${ciclo}-03-01`),
-        horarios: { create: horarios.map(([diaSemana, horaDesde, horaHasta]) => ({ diaSemana, horaDesde, horaHasta })) },
-      },
+      }});
+      await tx.edicionHorario.create({data:{designacionId:g.id,revision:1,desde:g.fechaDesde,actorId:'seed',motivo:'Horario sintético',
+        horarios:{create:horarios.map(([diaSemana,horaDesde,horaHasta])=>({designacionId:g.id,diaSemana,horaDesde,horaHasta,turno:g.turno}))}}});
+      return g;
     });
   await desig('D-001', 'MAT', '1A', 4, [[1, '07:30', '09:00'], [3, '07:30', '09:00']]);
   await desig('D-001', 'MAT', '2A', 4, [[2, '09:10', '10:40'], [4, '09:10', '10:40']]);

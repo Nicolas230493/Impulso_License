@@ -7,7 +7,7 @@ export type SituacionRevista = 'TITULAR' | 'INTERINO' | 'TRANSITORIO' | 'SUPLENT
 export type CanalIngreso = 'SISTEMA' | 'MAIL' | 'CUADERNO' | 'WHATSAPP' | 'ORAL';
 export type CategoriaLicencia = 'SALUD' | 'FAMILIAR' | 'ESTUDIO' | 'GREMIAL' | 'ADMINISTRATIVA' | 'MATERNIDAD' | 'OTRA';
 export type EstadoReemplazo = 'PROPUESTO' | 'ACTIVO' | 'FINALIZADO' | 'ANULADO';
-export type EstadoAsistencia = 'PRESENTE' | 'AUSENTE' | 'TARDANZA' | 'RETIRO' | 'PARO' | 'LICENCIA';
+export type EstadoAsistencia = 'NO_APLICA' | 'PRESENTE' | 'AUSENTE' | 'TARDANZA' | 'RETIRO' | 'PARO' | 'LICENCIA';
 
 export interface Paginado<T> { items: T[]; total: number; pagina: number; porPagina: number }
 
@@ -30,7 +30,12 @@ export interface Curso { id: string; nombre: string; anio: number; division: str
 export interface Espacio { id: string; codigo: string; nombre: string; activo: boolean }
 export interface Horario { id: string; diaSemana: number; horaDesde: string; horaHasta: string }
 
+export interface PeriodoLaboral {
+  id:string; alta:string; baja:string|null; horas:number|null; revista:SituacionRevista;
+  dispAlta?:string; dispBaja?:string; contexto?:{fuente?:string};
+}
 export interface Designacion {
+  periodos?: PeriodoLaboral[];
   id: string; docenteId: string; cargoId: string; cursoId: string | null; espacioCurricularId: string | null;
   turno: Turno; situacionRevista: SituacionRevista; horasCatedra: number | null;
   fechaDesde: string; fechaHasta: string | null; resolucion: string | null; activa: boolean;
@@ -84,7 +89,17 @@ export interface SolicitudResumen {
 export interface Paso { id: string; orden: number; nombre: string; rolId: string; rol: { id: string; codigo: string; nombre: string } }
 export interface Circuito { id: string; nombre: string; descripcion: string | null; predeterminado: boolean; activo: boolean; pasos: Paso[]; _count?: { tipos: number } }
 
+export interface CoberturaLaboral {
+  designacionId:string;
+  completa:boolean;
+  requiereRevision:boolean;
+  tramos:{desde:string; hasta:string; dias:number; cargo?:string; materia?:string; horas:number|null;
+    pendiente:string|null; revista:string|null; periodoId:string|null; revision:number|null}[];
+}
 export interface SolicitudDetalle extends SolicitudResumen {
+  coberturaLaboral?: CoberturaLaboral[];
+  coberturaAprobada?: {fecha:string; datos:CoberturaLaboral[]}|null;
+  revisionPendiente?: boolean;
   solicitanteId: string;
   docente: SolicitudResumen['docente'] & { dni: string; fechaIngreso: string };
   tipoLicencia: TipoLicencia;

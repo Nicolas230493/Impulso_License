@@ -1,3 +1,4 @@
+import { proyectarObligaciones } from '../asistencias/obligaciones';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Actor } from '../../common/actor';
@@ -106,22 +107,27 @@ export const INFORMES = new Map<string, DefinicionInforme>(Object.entries({
       const h = hoy();
       const anio = Number(p.anio) || h.getUTCFullYear();
       const mes = Number(p.mes) || h.getUTCMonth() + 1;
-      const regs = await prisma.asistencia.findMany({
-        where: { institucionId: a.institucionId, fecha: { gte: new Date(Date.UTC(anio, mes - 1, 1)), lt: new Date(Date.UTC(anio, mes, 1)) } },
-        include: { docente: true },
-      });
+      const regs=await proyectarObligaciones(prisma,a.institucionId,new Date(Date.UTC(anio,mes-1,1)),new Date(Date.UTC(anio,mes,0)));
       const acc = new Map<string, Record<string, string | number>>();
       for (const r of regs) {
-        const f = acc.get(r.docenteId) ?? { legajo: r.docente.legajo, docente: nombre(r.docente), PRESENTE: 0, AUSENTE: 0, TARDANZA: 0, LICENCIA: 0, injustificadas: 0 };
-        (f[r.estado] as number)++;
-        if (r.estado === 'AUSENTE' && !r.justificada) (f.injustificadas as number)++;
-        acc.set(r.docenteId, f);
+        const f=acc.get(r.docente.id)??{legajo:r.docente.legajo,docente:nombre(r.docente),PRESENTE:0,AUSENTE:0,TARDANZA:0,RETIRO:0,LICENCIA:0,PARO:0,injustificadas:0,pendientes:0,conflictos:0};
+        if(r.conflictos.length)(f.conflictos as number)++;
+        if(r.aplica){
+          if(r.clasificacion==='PENDIENTE_DE_REGISTRO')(f.pendientes as number)++;
+          else if(r.clasificacion in f)(f[r.clasificacion] as number)++;
+          if(r.registro?.tardanza)(f.TARDANZA as number)++;
+          if(r.registro?.retiro)(f.RETIRO as number)++;
+          if(!r.conflictos.length&&r.clasificacion==='AUSENTE'&&!r.registro?.justificada)(f.injustificadas as number)++;
+        }
+        acc.set(r.docente.id,f);
       }
       return {
-        titulo: `Ausencias mensuales ${String(mes).padStart(2, '0')}/${anio}`, parametros: { anio: String(anio), mes: String(mes) },
+        titulo: `Borrador · Ausencias por franja ${String(mes).padStart(2, '0')}/${anio}`, parametros: { anio: String(anio), mes: String(mes) },
         columnas: [
           { clave: 'legajo', titulo: 'Legajo', ancho: 12 }, { clave: 'docente', titulo: 'Docente', ancho: 32 }, { clave: 'PRESENTE', titulo: 'Presente', ancho: 10 },
           { clave: 'AUSENTE', titulo: 'Ausente', ancho: 10 }, { clave: 'TARDANZA', titulo: 'Tardanza', ancho: 10 }, { clave: 'LICENCIA', titulo: 'Licencia', ancho: 10 }, { clave: 'injustificadas', titulo: 'Injustificadas', ancho: 14 },
+          {clave:'RETIRO',titulo:'Retiro',ancho:10},{clave:'PARO',titulo:'Paro',ancho:10},
+          {clave:'pendientes',titulo:'Pendientes',ancho:12},{clave:'conflictos',titulo:'Revisar',ancho:10},
         ],
         filas: [...acc.values()].sort((x, y) => String(x.docente).localeCompare(String(y.docente))),
       };

@@ -1,3 +1,6 @@
+import { semanal } from '../asistencias/horario';
+import { segmentar } from '../cargos/tramos';
+import { bloquearDocente, cruza } from '../cargos/vigencia';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { EstadoReemplazo, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -55,11 +58,13 @@ export class ReemplazosService {
   async crear(a: Actor, dto: CrearReemplazoDto) {
     const designacion = await this.prisma.designacion.findFirst({
       where: { id: dto.designacionId, docente: { institucionId: a.institucionId } },
-      include: { horarios: true },
+      include: { horarios: true,ediciones:true,periodos:true },
     });
     if (!designacion) throw new BadRequestException('Designación inexistente');
     const desde = parseFecha(dto.fechaDesde), hasta = parseFecha(dto.fechaHasta);
 
+    designacion.horarios=semanal(designacion,desde).horarios;
+    if (!designacion.periodos.some(p=>cruza(p,desde,hasta))) throw new BadRequestException('Designación fuera de vigencia');
     // Controlar el período contra la licencia que origina el reemplazo.
     if (dto.solicitudId) {
       const s = await this.prisma.solicitudLicencia.findFirst({
@@ -97,6 +102,14 @@ export class ReemplazosService {
     if (errores.length) throw new BadRequestException([...new Set(errores)]);
 
     const r = await this.prisma.$transaction(async (tx) => {
+      await bloquearDocente(tx,a,designacion.docenteId);
+      if(tramos.some(t=>t.horarioIds.length)){
+        const ediciones=await tx.edicionHorario.findMany({where:{designacionId:designacion.id}});
+        if(ediciones.length!==designacion.ediciones.length||ediciones.some(e=>e.desde<=hasta&&(e.desde>desde||e.excepcion&&+e.desde===+desde)))
+          throw new ConflictException('Verifique la versión del horario y divida la cobertura en sus cambios');
+      }
+      const periodos=await tx.periodoDesignacion.findMany({where:{designacionId:designacion.id}});
+      if(segmentar(desde,hasta,periodos).some(t=>t.pendiente))throw new ConflictException('El reemplazo requiere cobertura laboral completa');
       const r = await tx.reemplazo.create({
         data: {
           institucionId: a.institucionId,
@@ -134,6 +147,12 @@ export class ReemplazosService {
       if (!r) throw new NotFoundException('Reemplazo no encontrado');
       if (!TRANSICIONES[r.estado].includes(dto.estado)) throw new ConflictException(`No se puede pasar de ${r.estado} a ${dto.estado}`);
       if (dto.version !== undefined && dto.version !== r.version) throw new ConflictException('El reemplazo cambió; recargue');
+      await bloquearDocente(tx,a,r.titularId);
+      if(dto.estado==='ACTIVO'){
+        const fuentes=await tx.periodoDesignacion.findMany({where:{designacionId:r.designacionId}});
+        if(segmentar(r.fechaDesde,r.fechaHasta,fuentes).some(t=>t.pendiente))
+          throw new ConflictException('Revise la vigencia antes de activar el reemplazo');
+      }
       const upd = await tx.reemplazo.updateMany({
         where: { id, estado: r.estado, version: r.version },
         data: {

@@ -88,6 +88,10 @@ export class SecretariaController {
   async ilPdf(@ActorActual() a: Actor, @Param('planilla') planilla: string, @Res() res: Response, @Query('anio') anio?: string, @Query('mes') mes?: string) {
     enviar(res, await this.documentos.ilPdf(a, planillaIL(planilla), Number(anio) || mesActual().anio, Number(mes) || mesActual().mes));
   }
+  @Get('documentos/planilla-mensual/tramos') @RequierePermisos(P.REPORTES_VER)
+  tramos(@ActorActual() a:Actor,@Query('anio') anio:string,@Query('mes') mes:string,@Query('pagina') pagina='1'){
+    return this.documentos.tramosMensuales(a,Number(anio),Number(mes),Number(pagina));
+  }
   @Get('documentos/planilla-mensual') @RequierePermisos(P.REPORTES_VER)
   async planillaMensual(@ActorActual() a: Actor, @Res() res: Response, @Query('anio') anio?: string, @Query('mes') mes?: string) {
     enviar(res, await this.documentos.planillaMensual(a, Number(anio) || mesActual().anio, Number(mes) || mesActual().mes));
@@ -95,6 +99,10 @@ export class SecretariaController {
   @Get('documentos/docentes/:id/planilla-personal')
   async planillaPersonal(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response, @Query('anio') anio?: string) {
     enviar(res, await this.documentos.planillaPersonal(a, id, Number(anio) || mesActual().anio));
+  }
+  @Get('documentos/docentes/:id/constancias')
+  comparar(@ActorActual() a:Actor,@Param('id',ParseUUIDPipe) id:string,@Query('corte') corte:string,@Query('pagina') pagina='1'){
+    return this.documentos.compararConstancias(a,id,corte,Number(pagina));
   }
   @Post('documentos/docentes/:id/constancia') @HttpCode(200)
   async constancia(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ConstanciaServiciosDto, @Res() res: Response) {

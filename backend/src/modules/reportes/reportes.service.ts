@@ -1,3 +1,4 @@
+import { eventos as eventosCalendario } from '../asistencias/calendario';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -77,7 +78,7 @@ export class ReportesService {
             include: { titular: { select: { apellido: true, nombre: true } }, suplentes: { include: { suplente: { select: { apellido: true, nombre: true } } } }, designacion: { include: { cargo: true } } },
           })
         : Promise.resolve([]),
-      this.prisma.feriado.findMany({ where: { institucionId: a.institucionId, fecha: { gte: desde, lte: hasta } } }),
+      eventosCalendario(this.prisma,a.institucionId,desde,hasta),
     ]);
 
     const eventos = [
@@ -98,7 +99,7 @@ export class ReportesService {
         tipo: 'reemplazo' as const, id: r.id, desde: formatoISO(r.fechaDesde), hasta: formatoISO(r.fechaHasta), estado: r.estado,
         titulo: `${r.titular.apellido} → ${r.suplentes.map((s) => s.suplente.apellido).join(', ')}`, detalle: r.designacion.cargo.nombre,
       })),
-      ...feriados.map((f) => ({ tipo: 'feriado' as const, id: f.id, desde: formatoISO(f.fecha), hasta: formatoISO(f.fecha), estado: '', titulo: f.descripcion, detalle: 'Feriado' })),
+      ...feriados.map((f) => ({ tipo: 'feriado' as const, id: f.id, desde: formatoISO(f.fecha<desde?desde:f.fecha), hasta: formatoISO((f.fechaHasta??f.fecha)>hasta?hasta:f.fechaHasta??f.fecha), estado: '', titulo: f.descripcion, detalle:f.tipo,sedeId:f.sedeId })),
     ];
     return { desde: formatoISO(desde), hasta: formatoISO(hasta), eventos };
   }

@@ -80,6 +80,9 @@ enum AlcanceCalendario {
 }
 
 enum TipoDiaNoLaborable {
+  PARO
+  JORNADA
+  EXCEPCION
   FERIADO
   RECESO
   ASUETO
@@ -164,6 +167,7 @@ enum EstadoReemplazo {
 }
 
 enum EstadoAsistencia {
+  NO_APLICA
   PRESENTE
   AUSENTE
   TARDANZA
@@ -225,29 +229,34 @@ enum TipoNotificacion {
 // ───────────────────────── Administración ─────────────────────────
 
 model Institucion {
-  id              String      @id @default(uuid())
-  nombre          String
-  codigo          String      @unique // código corto para la numeración (LIC-<CODIGO>-AAAA-NNNNNN)
-  cue             String?     @unique // Clave Única de Establecimiento
-  cuit            String?
-  tipoGestion     TipoGestion @map("tipo_gestion")
-  jurisdiccion    String?
-  domicilio       String?
-  telefono        String?
-  email           String?
+  cierres          CierreMensual[]
+  movimientosSaldo MovimientoSaldoLicencia[]
+  dobleRevision    Boolean                   @default(false)
+  incidencias      Incidencia[]
+  reglasCarga      ReglaCarga[]
+  id               String                    @id @default(uuid())
+  nombre           String
+  codigo           String                    @unique // código corto para la numeración (LIC-<CODIGO>-AAAA-NNNNNN)
+  cue              String?                   @unique // Clave Única de Establecimiento
+  cuit             String?
+  tipoGestion      TipoGestion               @map("tipo_gestion")
+  jurisdiccion     String?
+  domicilio        String?
+  telefono         String?
+  email            String?
   /// Código de Oficina / Anexo (Res. 3368/01): va en los informes IL y en el número de disposición para RR.HH.
-  cuof            String?
-  region          String? // "IV-A"
-  localidad       String?
-  nivel           String? // "Superior"
+  cuof             String?
+  region           String? // "IV-A"
+  localidad        String?
+  nivel            String? // "Superior"
   /// Título de la autoridad que el nomenclador llama "Director" (en un IES, "Rector/a").
-  tituloAutoridad String      @default("Director/a") @map("titulo_autoridad")
-  nombreAutoridad String?     @map("nombre_autoridad")
-  tituloVice      String?     @map("titulo_vice")
-  nombreVice      String?     @map("nombre_vice")
-  activa          Boolean     @default(true)
-  createdAt       DateTime    @default(now()) @map("created_at")
-  updatedAt       DateTime    @updatedAt @map("updated_at")
+  tituloAutoridad  String                    @default("Director/a") @map("titulo_autoridad")
+  nombreAutoridad  String?                   @map("nombre_autoridad")
+  tituloVice       String?                   @map("titulo_vice")
+  nombreVice       String?                   @map("nombre_vice")
+  activa           Boolean                   @default(true)
+  createdAt        DateTime                  @default(now()) @map("created_at")
+  updatedAt        DateTime                  @updatedAt @map("updated_at")
 
   sedes           Sede[]
   carreras        Carrera[]
@@ -278,27 +287,29 @@ model Institucion {
 }
 
 model Usuario {
-  id                  String    @id @default(uuid())
-  institucionId       String    @map("institucion_id")
-  email               String    @unique
-  passwordHash        String    @map("password_hash")
+  emisiones           ConstanciaEmitida[]
+  excepcionesCarga    ExcepcionCarga[]
+  id                  String              @id @default(uuid())
+  institucionId       String              @map("institucion_id")
+  email               String              @unique
+  passwordHash        String              @map("password_hash")
   nombre              String
   apellido            String
-  activo              Boolean   @default(true)
-  docenteId           String?   @unique @map("docente_id")
-  ultimoAcceso        DateTime? @map("ultimo_acceso")
-  intentosFallidos    Int       @default(0) @map("intentos_fallidos")
-  bloqueadoHasta      DateTime? @map("bloqueado_hasta")
-  nivelBloqueo        Int       @default(0) @map("nivel_bloqueo") // backoff progresivo: 1, 5, 15 min
-  tokenVersion        Int       @default(0) @map("token_version") // se incrementa para revocar access tokens emitidos
-  debeCambiarPassword Boolean   @default(false) @map("debe_cambiar_password")
+  activo              Boolean             @default(true)
+  docenteId           String?             @unique @map("docente_id")
+  ultimoAcceso        DateTime?           @map("ultimo_acceso")
+  intentosFallidos    Int                 @default(0) @map("intentos_fallidos")
+  bloqueadoHasta      DateTime?           @map("bloqueado_hasta")
+  nivelBloqueo        Int                 @default(0) @map("nivel_bloqueo") // backoff progresivo: 1, 5, 15 min
+  tokenVersion        Int                 @default(0) @map("token_version") // se incrementa para revocar access tokens emitidos
+  debeCambiarPassword Boolean             @default(false) @map("debe_cambiar_password")
   /// Segundo factor TOTP: secreto cifrado con CLAVE_CIFRADO (AES-256-GCM); activo solo tras verificar un código.
-  totpSecreto         String?   @map("totp_secreto")
-  totpActivo          Boolean   @default(false) @map("totp_activo")
+  totpSecreto         String?             @map("totp_secreto")
+  totpActivo          Boolean             @default(false) @map("totp_activo")
   /// Último paso TOTP aceptado: impide reutilizar un código.
-  totpUltimoPaso      Int?      @map("totp_ultimo_paso")
-  createdAt           DateTime  @default(now()) @map("created_at")
-  updatedAt           DateTime  @updatedAt @map("updated_at")
+  totpUltimoPaso      Int?                @map("totp_ultimo_paso")
+  createdAt           DateTime            @default(now()) @map("created_at")
+  updatedAt           DateTime            @updatedAt @map("updated_at")
 
   institucion    Institucion    @relation(fields: [institucionId], references: [id])
   docente        Docente?       @relation(fields: [docenteId], references: [id])
@@ -381,27 +392,29 @@ model RolPermiso {
 // ───────────────────────────── Personal ─────────────────────────────
 
 model Docente {
-  id                  String        @id @default(uuid())
-  institucionId       String        @map("institucion_id")
+  excepcionesCarga    ExcepcionCarga[]
+  emisiones           ConstanciaEmitida[]
+  id                  String              @id @default(uuid())
+  institucionId       String              @map("institucion_id")
   legajo              String
   dni                 String
   /// Opcional: las planillas de Secretaría no lo traen (se completa después en el legajo).
   cuil                String?
   apellido            String
   nombre              String
-  fechaNacimiento     DateTime?     @map("fecha_nacimiento") @db.Date
+  fechaNacimiento     DateTime?           @map("fecha_nacimiento") @db.Date
   email               String?
   telefono            String?
-  fechaIngreso        DateTime      @map("fecha_ingreso") @db.Date
+  fechaIngreso        DateTime            @map("fecha_ingreso") @db.Date
   /// Ingreso al sistema educativo provincial (antigüedad en el sistema, art. 331 b). Si falta se usa fechaIngreso.
-  fechaIngresoSistema DateTime?     @map("fecha_ingreso_sistema") @db.Date
-  estadoLaboral       EstadoLaboral @default(ACTIVO) @map("estado_laboral")
+  fechaIngresoSistema DateTime?           @map("fecha_ingreso_sistema") @db.Date
+  estadoLaboral       EstadoLaboral       @default(ACTIVO) @map("estado_laboral")
   sexo                Sexo?
   /// Para casadas: los informes IL usan el apellido de soltera.
-  apellidoSoltera     String?       @map("apellido_soltera")
+  apellidoSoltera     String?             @map("apellido_soltera")
   observaciones       String?
-  createdAt           DateTime      @default(now()) @map("created_at")
-  updatedAt           DateTime      @updatedAt @map("updated_at")
+  createdAt           DateTime            @default(now()) @map("created_at")
+  updatedAt           DateTime            @updatedAt @map("updated_at")
 
   institucion           Institucion         @relation(fields: [institucionId], references: [id])
   actas                 ActaInasistencia[]
@@ -484,13 +497,14 @@ model Cargo {
 }
 
 model Curso {
-  id            String @id @default(uuid())
-  institucionId String @map("institucion_id")
+  ofertas       OfertaAcademica[]
+  id            String            @id @default(uuid())
+  institucionId String            @map("institucion_id")
   nombre        String // p.ej. "3° B"
   anio          Int
   division      String
   turno         Turno
-  cicloLectivo  Int    @map("ciclo_lectivo")
+  cicloLectivo  Int               @map("ciclo_lectivo")
 
   institucion   Institucion   @relation(fields: [institucionId], references: [id])
   designaciones Designacion[]
@@ -501,14 +515,15 @@ model Curso {
 
 /// Unidad curricular (materia). En un IES pertenece a una carrera, con año y división (p. ej. "3°2").
 model EspacioCurricular {
-  id            String  @id @default(uuid())
-  institucionId String  @map("institucion_id")
+  planes        PlanUnidadCurricular[]
+  id            String                 @id @default(uuid())
+  institucionId String                 @map("institucion_id")
   codigo        String
   nombre        String
-  carreraId     String? @map("carrera_id")
-  anioCarrera   Int?    @map("anio_carrera")
+  carreraId     String?                @map("carrera_id")
+  anioCarrera   Int?                   @map("anio_carrera")
   division      String?
-  activo        Boolean @default(true)
+  activo        Boolean                @default(true)
 
   institucion   Institucion   @relation(fields: [institucionId], references: [id])
   carrera       Carrera?      @relation(fields: [carreraId], references: [id])
@@ -518,7 +533,23 @@ model EspacioCurricular {
   @@map("espacios_curriculares")
 }
 
+model EdicionHorario {
+  id            String      @id @default(uuid())
+  designacionId String
+  designacion   Designacion @relation(fields: [designacionId], references: [id], onDelete: Restrict)
+  revision      Int
+  desde         DateTime    @db.Date
+  excepcion     Boolean     @default(false)
+  actorId       String
+  motivo        String
+  creada        DateTime    @default(now())
+  horarios      Horario[]
+
+  @@unique([designacionId, revision])
+}
+
 model Designacion {
+  ediciones           EdicionHorario[]
   id                  String           @id @default(uuid())
   docenteId           String           @map("docente_id")
   cargoId             String           @map("cargo_id")
@@ -554,31 +585,50 @@ model Designacion {
 }
 
 model Horario {
-  id            String @id @default(uuid())
-  designacionId String @map("designacion_id")
-  diaSemana     Int    @map("dia_semana") // 1 = lunes … 7 = domingo
-  horaDesde     String @map("hora_desde") // "HH:mm"
-  horaHasta     String @map("hora_hasta")
+  edicionId     String?
+  edicion       EdicionHorario? @relation(fields: [edicionId], references: [id], onDelete: Restrict)
+  actividad     String          @default("LECTIVA")
+  unidad        String          @default("MINUTOS")
+  cantidad      Int?
+  comision      String?
+  turno         Turno?
+  asistencias   Asistencia[]
+  id            String          @id @default(uuid())
+  designacionId String          @map("designacion_id")
+  diaSemana     Int             @map("dia_semana") // 1 = lunes … 7 = domingo
+  horaDesde     String          @map("hora_desde") // "HH:mm"
+  horaHasta     String          @map("hora_hasta")
 
   designacion Designacion @relation(fields: [designacionId], references: [id], onDelete: Cascade)
   coberturas  Cobertura[]
 
+  @@index([designacionId, edicionId])
   @@map("horarios")
 }
 
 model Feriado {
-  id            String             @id @default(uuid())
-  institucionId String             @map("institucion_id")
-  fecha         DateTime           @db.Date
+  sedeId         String?
+  sede           Sede?              @relation(fields: [sedeId], references: [id], onDelete: Restrict)
+  administrativo Boolean            @default(false)
+  lectivo        Boolean            @default(false)
+  prioridad      Int                @default(0)
+  activo         Boolean            @default(true)
+  actorId        String?
+  motivo         String?
+  version        Int                @default(1)
+  historial      CambioCalendario[]
+  id             String             @id @default(uuid())
+  institucionId  String             @map("institucion_id")
+  fecha          DateTime           @db.Date
   /// Último día, para recesos de varios días. Null = un solo día.
-  fechaHasta    DateTime?          @map("fecha_hasta") @db.Date
-  descripcion   String
-  alcance       AlcanceCalendario  @default(INSTITUCION)
-  tipo          TipoDiaNoLaborable @default(FERIADO)
+  fechaHasta     DateTime?          @map("fecha_hasta") @db.Date
+  descripcion    String
+  alcance        AlcanceCalendario  @default(INSTITUCION)
+  tipo           TipoDiaNoLaborable @default(FERIADO)
 
   institucion Institucion @relation(fields: [institucionId], references: [id])
 
-  @@unique([institucionId, fecha])
+  @@index([institucionId, fecha, fechaHasta])
   @@map("feriados")
 }
 
@@ -648,41 +698,44 @@ model ReglaLicencia {
 }
 
 model SolicitudLicencia {
-  id                   String          @id @default(uuid())
-  institucionId        String          @map("institucion_id")
+  movimientosSaldo     MovimientoSaldoLicencia[]
+  coberturaAprobada    CoberturaAprobada?
+  incidencias          Incidencia[]
+  id                   String                    @id @default(uuid())
+  institucionId        String                    @map("institucion_id")
   numero               String // p.ej. LIC-DEMO-2026-000123 (único por institución)
-  docenteId            String          @map("docente_id")
-  tipoLicenciaId       String          @map("tipo_licencia_id")
-  fechaSolicitud       DateTime        @default(now()) @map("fecha_solicitud")
-  fechaDesde           DateTime        @map("fecha_desde") @db.Date
-  fechaHasta           DateTime        @map("fecha_hasta") @db.Date
-  diasComputados       Int             @map("dias_computados")
+  docenteId            String                    @map("docente_id")
+  tipoLicenciaId       String                    @map("tipo_licencia_id")
+  fechaSolicitud       DateTime                  @default(now()) @map("fecha_solicitud")
+  fechaDesde           DateTime                  @map("fecha_desde") @db.Date
+  fechaHasta           DateTime                  @map("fecha_hasta") @db.Date
+  diasComputados       Int                       @map("dias_computados")
   motivo               String?
-  estado               EstadoSolicitud @default(BORRADOR)
-  pasoActual           Int             @default(1) @map("paso_actual")
-  solicitanteId        String          @map("solicitante_id")
-  motivoId             String?         @map("motivo_id") // motivo del nomenclador (null = régimen anterior)
-  canalIngreso         CanalIngreso    @default(SISTEMA) @map("canal_ingreso")
-  avisoEn              DateTime?       @map("aviso_en") // fecha y hora del aviso de ausencia
-  fechaEvento          DateTime?       @map("fecha_evento") @db.Date // casamiento, examen, fallecimiento…
+  estado               EstadoSolicitud           @default(BORRADOR)
+  pasoActual           Int                       @default(1) @map("paso_actual")
+  solicitanteId        String                    @map("solicitante_id")
+  motivoId             String?                   @map("motivo_id") // motivo del nomenclador (null = régimen anterior)
+  canalIngreso         CanalIngreso              @default(SISTEMA) @map("canal_ingreso")
+  avisoEn              DateTime?                 @map("aviso_en") // fecha y hora del aviso de ausencia
+  fechaEvento          DateTime?                 @map("fecha_evento") @db.Date // casamiento, examen, fallecimiento…
   ampliaciones         String[] // claves de ampliación del tope acreditadas (p. ej. "traslado")
-  pctHaberes           Int?            @map("pct_haberes")
-  tramosHaberes        Json?           @map("tramos_haberes") // reparto de los días por tramo de haberes
-  origen               OrigenLicencia  @default(SOLICITUD)
-  solicitudPadreId     String?         @map("solicitud_padre_id") // prórroga, partición, interrupción o reencuadre
-  reservada            Boolean         @default(false)
-  dictamenVencido      Boolean         @default(false) @map("dictamen_vencido")
-  excepcionMotivo      String?         @map("excepcion_motivo")
-  excepcionInstrumento String?         @map("excepcion_instrumento")
-  excepcionPorId       String?         @map("excepcion_por_id")
-  excepcionEn          DateTime?       @map("excepcion_en")
+  pctHaberes           Int?                      @map("pct_haberes")
+  tramosHaberes        Json?                     @map("tramos_haberes") // reparto de los días por tramo de haberes
+  origen               OrigenLicencia            @default(SOLICITUD)
+  solicitudPadreId     String?                   @map("solicitud_padre_id") // prórroga, partición, interrupción o reencuadre
+  reservada            Boolean                   @default(false)
+  dictamenVencido      Boolean                   @default(false) @map("dictamen_vencido")
+  excepcionMotivo      String?                   @map("excepcion_motivo")
+  excepcionInstrumento String?                   @map("excepcion_instrumento")
+  excepcionPorId       String?                   @map("excepcion_por_id")
+  excepcionEn          DateTime?                 @map("excepcion_en")
   /// Licencia abierta: "continua" en lugar de la fecha hasta (p. ej. trámite jubilatorio). fechaHasta es provisoria.
-  continua             Boolean         @default(false)
+  continua             Boolean                   @default(false)
   /// Número de tramo dentro de un largo tratamiento (1, 2, 3…): cada tramo lleva su SR-01 y su disposición.
   tramo                Int?
-  version              Int             @default(0) // control de concurrencia optimista
-  createdAt            DateTime        @default(now()) @map("created_at")
-  updatedAt            DateTime        @updatedAt @map("updated_at")
+  version              Int                       @default(0) // control de concurrencia optimista
+  createdAt            DateTime                  @default(now()) @map("created_at")
+  updatedAt            DateTime                  @updatedAt @map("updated_at")
 
   institucion       Institucion            @relation(fields: [institucionId], references: [id])
   docente           Docente                @relation(fields: [docenteId], references: [id])
@@ -723,6 +776,9 @@ model SolicitudDesignacion {
   /// Variante del nomenclador y revista CONGELADAS al presentar: si la revista cambia después, la licencia no cambia.
   varianteId    String?           @map("variante_id")
   revista       SituacionRevista?
+  /// SPEC-003: versión de la regla evaluada al presentar. Null = anterior a SPEC-003 (no se infiere).
+  reglaId       String?           @map("regla_id")
+  regla         ReglaVariante?    @relation(fields: [reglaId], references: [id], onDelete: Restrict)
 
   solicitud   SolicitudLicencia @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
   designacion Designacion       @relation(fields: [designacionId], references: [id])
@@ -850,11 +906,12 @@ model Reemplazo {
 
 // Un reemplazo puede cubrirse con uno o más suplentes (cobertura parcial).
 model ReemplazoDocente {
-  id          String   @id @default(uuid())
-  reemplazoId String   @map("reemplazo_id")
-  suplenteId  String   @map("suplente_id")
-  fechaDesde  DateTime @map("fecha_desde") @db.Date
-  fechaHasta  DateTime @map("fecha_hasta") @db.Date
+  asistencias Asistencia[]
+  id          String       @id @default(uuid())
+  reemplazoId String       @map("reemplazo_id")
+  suplenteId  String       @map("suplente_id")
+  fechaDesde  DateTime     @map("fecha_desde") @db.Date
+  fechaHasta  DateTime     @map("fecha_hasta") @db.Date
 
   reemplazo  Reemplazo   @relation(fields: [reemplazoId], references: [id], onDelete: Cascade)
   suplente   Docente     @relation(fields: [suplenteId], references: [id])
@@ -878,26 +935,79 @@ model Cobertura {
 
 // ─────────────────────────── Complementarias ───────────────────────────
 
+model CambioCalendario {
+  id       String   @id @default(uuid())
+  eventoId String
+  evento   Feriado  @relation(fields: [eventoId], references: [id], onDelete: Restrict)
+  version  Int
+  actorId  String
+  fecha    DateTime @default(now())
+  anterior Json?
+  nuevo    Json
+
+  @@unique([eventoId, version])
+}
+
+model CambioAsistencia {
+  id           String     @id @default(uuid())
+  asistenciaId String
+  asistencia   Asistencia @relation(fields: [asistenciaId], references: [id], onDelete: Restrict)
+  version      Int
+  actorId      String
+  fecha        DateTime   @default(now())
+  anterior     Json?
+  nuevo        Json
+
+  @@unique([asistenciaId, version])
+}
+
+model ReciboAsistencia {
+  id            String   @id @default(uuid())
+  institucionId String
+  actorId       String
+  clave         String
+  huella        String
+  respuesta     Json
+  fecha         DateTime @default(now())
+
+  @@unique([institucionId, actorId, clave])
+}
+
 model Asistencia {
-  id              String           @id @default(uuid())
-  institucionId   String           @map("institucion_id")
-  docenteId       String           @map("docente_id")
-  designacionId   String           @map("designacion_id")
-  fecha           DateTime         @db.Date
-  estado          EstadoAsistencia
-  justificada     Boolean          @default(false)
-  justificacion   String?
-  aviso           AvisoAusencia?
-  avisoEn         DateTime?        @map("aviso_en")
-  registradaPorId String           @map("registrada_por_id")
-  createdAt       DateTime         @default(now()) @map("created_at")
-  updatedAt       DateTime         @updatedAt @map("updated_at")
+  horarioId          String?
+  horario            Horario?            @relation(fields: [horarioId], references: [id], onDelete: Restrict)
+  periodoId          String?
+  periodo            PeriodoDesignacion? @relation(fields: [periodoId], references: [id], onDelete: Restrict)
+  reemplazoDocenteId String?
+  reemplazoDocente   ReemplazoDocente?   @relation(fields: [reemplazoDocenteId], references: [id], onDelete: Restrict)
+  fuente             Json?
+  version            Int                 @default(1)
+  motivo             String?
+  evidencia          String?
+  tardanza           Int                 @default(0)
+  retiro             Int                 @default(0)
+  historial          CambioAsistencia[]
+  incidencias        Incidencia[]
+  id                 String              @id @default(uuid())
+  institucionId      String              @map("institucion_id")
+  docenteId          String              @map("docente_id")
+  designacionId      String              @map("designacion_id")
+  fecha              DateTime            @db.Date
+  estado             EstadoAsistencia
+  justificada        Boolean             @default(false)
+  justificacion      String?
+  aviso              AvisoAusencia?
+  avisoEn            DateTime?           @map("aviso_en")
+  registradaPorId    String              @map("registrada_por_id")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
 
   institucion Institucion @relation(fields: [institucionId], references: [id])
   docente     Docente     @relation(fields: [docenteId], references: [id])
   designacion Designacion @relation(fields: [designacionId], references: [id])
 
-  @@unique([designacionId, fecha])
+  @@unique([horarioId, fecha, docenteId])
+  @@index([designacionId, fecha])
   @@index([institucionId, fecha])
   @@map("asistencias")
 }
@@ -1037,7 +1147,9 @@ model ReglaVariante {
   creadaPorId   String?   @map("creada_por_id")
   createdAt     DateTime  @default(now()) @map("created_at")
 
-  variante VarianteLicencia @relation(fields: [varianteId], references: [id], onDelete: Cascade)
+  variante    VarianteLicencia          @relation(fields: [varianteId], references: [id], onDelete: Cascade)
+  aplicadas   SolicitudDesignacion[]
+  movimientos MovimientoSaldoLicencia[]
 
   @@unique([varianteId, version])
   @@map("reglas_variantes")
@@ -1109,12 +1221,14 @@ model SecuenciaDocumento {
 
 /// Sede de la institución: la principal y las UES (unidades de extensión).
 model Sede {
-  id            String  @id @default(uuid())
-  institucionId String  @map("institucion_id")
+  eventos       Feriado[]
+  ofertas       OfertaAcademica[]
+  id            String            @id @default(uuid())
+  institucionId String            @map("institucion_id")
   nombre        String
   localidad     String?
-  principal     Boolean @default(false)
-  activa        Boolean @default(true)
+  principal     Boolean           @default(false)
+  activa        Boolean           @default(true)
 
   institucion   Institucion   @relation(fields: [institucionId], references: [id])
   carreras      Carrera[]
@@ -1126,12 +1240,13 @@ model Sede {
 
 /// Carrera del IES con la sigla que usa la planilla mensual (PEI, PEP, ING…).
 model Carrera {
-  id            String  @id @default(uuid())
-  institucionId String  @map("institucion_id")
+  planes        PlanEstudio[]
+  id            String        @id @default(uuid())
+  institucionId String        @map("institucion_id")
   sigla         String
   nombre        String
-  sedeId        String? @map("sede_id")
-  activa        Boolean @default(true)
+  sedeId        String?       @map("sede_id")
+  activa        Boolean       @default(true)
 
   institucion Institucion         @relation(fields: [institucionId], references: [id])
   sede        Sede?               @relation(fields: [sedeId], references: [id])
@@ -1143,21 +1258,33 @@ model Carrera {
 
 /// Período de servicio de una designación (alta y baja con sus disposiciones), como en la constancia de servicios.
 model PeriodoDesignacion {
-  id                     String    @id @default(uuid())
-  designacionId          String    @map("designacion_id")
-  alta                   DateTime  @db.Date
-  baja                   DateTime? @db.Date
-  dispAlta               String?   @map("disp_alta")
-  dispBaja               String?   @map("disp_baja")
-  motivoBaja             String?   @map("motivo_baja")
+  asistencias            Asistencia[]
+  revision               Int               @default(1)
+  incidencias            Incidencia[]
+  revista                SituacionRevista?
+  horas                  Int?
+  contexto               Json?
+  ofertaId               String?
+  oferta                 OfertaAcademica?  @relation(fields: [ofertaId], references: [id], onDelete: Restrict)
+  actorId                String?
+  motivoCambio           String?
+  revisiones             RevisionPeriodo[]
+  id                     String            @id @default(uuid())
+  designacionId          String            @map("designacion_id")
+  alta                   DateTime          @db.Date
+  baja                   DateTime?         @db.Date
+  dispAlta               String?           @map("disp_alta")
+  dispBaja               String?           @map("disp_baja")
+  motivoBaja             String?           @map("motivo_baja")
   /// Baja "hasta la primera obligación concurrente del año siguiente" (el "CONTINUA" del InSSSeP).
-  hastaPrimeraObligacion Boolean   @default(false) @map("hasta_primera_obligacion")
+  hastaPrimeraObligacion Boolean           @default(false) @map("hasta_primera_obligacion")
   /// Archivo de origen cuando el período se importó.
   origen                 String?
-  createdAt              DateTime  @default(now()) @map("created_at")
+  createdAt              DateTime          @default(now()) @map("created_at")
 
-  designacion Designacion @relation(fields: [designacionId], references: [id], onDelete: Cascade)
+  designacion Designacion @relation(fields: [designacionId], references: [id], onDelete: Restrict)
 
+  @@index([ofertaId])
   @@index([designacionId, alta])
   @@map("periodos_designacion")
 }
@@ -1243,20 +1370,253 @@ model ImportacionLote {
 }
 
 model ImportacionItem {
-  id        String                @id @default(uuid())
-  loteId    String                @map("lote_id")
+  original    Json?
+  version     Int                   @default(1)
+  incidencias Incidencia[]
+  id          String                @id @default(uuid())
+  loteId      String                @map("lote_id")
   /// Fila de la planilla o número de período dentro de la constancia.
-  fila      Int
+  fila        Int
   /// DNI normalizado: la clave confiable (los nombres varían entre archivos).
-  dni       String?
-  datos     Json
-  estado    EstadoItemImportacion
-  problemas String[]
+  dni         String?
+  datos       Json
+  estado      EstadoItemImportacion
+  problemas   String[]
   /// Entidad creada o actualizada al aplicar (docente o designación).
-  entidadId String?               @map("entidad_id")
+  entidadId   String?               @map("entidad_id")
 
   lote ImportacionLote @relation(fields: [loteId], references: [id], onDelete: Cascade)
 
   @@index([loteId, estado])
   @@map("importaciones_items")
+}
+
+model RevisionPeriodo {
+  id        String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  periodoId String
+  periodo   PeriodoDesignacion @relation(fields: [periodoId], references: [id], onDelete: Restrict)
+  anterior  Json
+  motivo    String
+  actorId   String
+  fecha     DateTime           @default(now())
+
+  @@index([periodoId, fecha])
+}
+
+model ReglaCarga {
+  id            String      @id @default(uuid())
+  institucionId String
+  institucion   Institucion @relation(fields: [institucionId], references: [id], onDelete: Restrict)
+  desde         DateTime    @db.Date
+  hasta         DateTime?   @db.Date
+  umbral        Int         @default(32)
+  bloquear      Boolean     @default(false)
+
+  @@unique([institucionId, desde])
+}
+
+model ExcepcionCarga {
+  id          String   @id @default(uuid())
+  docenteId   String
+  docente     Docente  @relation(fields: [docenteId], references: [id], onDelete: Restrict)
+  desde       DateTime @db.Date
+  hasta       DateTime @db.Date
+  motivo      String
+  instrumento String?
+  actorId     String
+  actor       Usuario  @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  creada      DateTime @default(now())
+
+  @@index([docenteId, desde, hasta])
+}
+
+model PlanEstudio {
+  id          String                 @id @default(uuid())
+  carreraId   String
+  carrera     Carrera                @relation(fields: [carreraId], references: [id], onDelete: Restrict)
+  version     String
+  desde       DateTime               @db.Date
+  hasta       DateTime?              @db.Date
+  instrumento String?
+  unidades    PlanUnidadCurricular[]
+
+  @@unique([carreraId, version])
+}
+
+model PlanUnidadCurricular {
+  id        String            @id @default(uuid())
+  planId    String
+  plan      PlanEstudio       @relation(fields: [planId], references: [id], onDelete: Restrict)
+  espacioId String
+  espacio   EspacioCurricular @relation(fields: [espacioId], references: [id], onDelete: Restrict)
+  ofertas   OfertaAcademica[]
+
+  @@unique([planId, espacioId])
+}
+
+model OfertaAcademica {
+  id       String               @id @default(uuid())
+  unidadId String
+  unidad   PlanUnidadCurricular @relation(fields: [unidadId], references: [id], onDelete: Restrict)
+  sedeId   String
+  sede     Sede                 @relation(fields: [sedeId], references: [id], onDelete: Restrict)
+  cursoId  String
+  curso    Curso                @relation(fields: [cursoId], references: [id], onDelete: Restrict)
+  periodos PeriodoDesignacion[]
+
+  @@unique([unidadId, sedeId, cursoId])
+  @@index([cursoId])
+}
+
+model ConstanciaEmitida {
+  id        String   @id @default(uuid())
+  docenteId String
+  docente   Docente  @relation(fields: [docenteId], references: [id], onDelete: Restrict)
+  emisorId  String
+  emisor    Usuario  @relation(fields: [emisorId], references: [id], onDelete: Restrict)
+  corte     DateTime @db.Date
+  emitida   DateTime @default(now())
+  plantilla String
+  datos     Json
+  sha256    String
+
+  @@index([docenteId, corte])
+}
+
+model CoberturaAprobada {
+  solicitudId String            @id
+  solicitud   SolicitudLicencia @relation(fields: [solicitudId], references: [id], onDelete: Restrict)
+  datos       Json
+  actorId     String
+  fecha       DateTime          @default(now())
+}
+
+model Incidencia {
+  asistenciaId   String?
+  asistencia     Asistencia?         @relation(fields: [asistenciaId], references: [id], onDelete: Restrict)
+  id             String              @id @default(uuid())
+  institucionId  String
+  institucion    Institucion         @relation(fields: [institucionId], references: [id], onDelete: Restrict)
+  huella         String
+  clase          String
+  fuente         String
+  itemId         String?
+  item           ImportacionItem?    @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  periodoId      String?
+  periodo        PeriodoDesignacion? @relation(fields: [periodoId], references: [id], onDelete: Restrict)
+  solicitudId    String?
+  solicitud      SolicitudLicencia?  @relation(fields: [solicitudId], references: [id], onDelete: Restrict)
+  estado         String              @default("PENDIENTE")
+  version        Int                 @default(1)
+  revisionFuente Int?
+  responsable    String?
+  autorizante    String?
+  evidencia      String?
+  motivo         String?
+  propuesta      Json?
+  creada         DateTime            @default(now())
+  actualizada    DateTime            @default(now()) @updatedAt
+  historial      CambioIncidencia[]
+
+  @@unique([institucionId, huella])
+  @@index([asistenciaId])
+  @@index([institucionId, estado, clase])
+  @@index([periodoId])
+  @@index([solicitudId])
+  @@index([itemId])
+}
+
+model CambioIncidencia {
+  id           String     @id @default(uuid())
+  incidenciaId String
+  incidencia   Incidencia @relation(fields: [incidenciaId], references: [id], onDelete: Restrict)
+  actorId      String
+  version      Int
+  datos        Json
+  fecha        DateTime   @default(now())
+
+  @@unique([incidenciaId, version])
+}
+
+// ───────────────────── SPEC-003: cierres mensuales y saldos ─────────────────────
+
+enum EstadoCierre {
+  ABIERTO
+  CERRADO
+  REABIERTO
+}
+
+/// Período mensual institucional. Se materializa ABIERTO en la primera escritura que lo toca: nunca se infiere cerrado.
+model CierreMensual {
+  id            String           @id @default(uuid())
+  institucionId String
+  institucion   Institucion      @relation(fields: [institucionId], references: [id], onDelete: Restrict)
+  anio          Int
+  mes           Int
+  estado        EstadoCierre     @default(ABIERTO)
+  /// Revisiones cerradas (0 = nunca cerrado).
+  revision      Int              @default(0)
+  version       Int              @default(1)
+  actualizado   DateTime         @default(now())
+  eventos       CierreEvento[]
+  revisiones    CierreRevision[]
+
+  @@unique([institucionId, anio, mes])
+}
+
+/// Transición inmutable de un período.
+model CierreEvento {
+  id          String        @id @default(uuid())
+  cierreId    String
+  cierre      CierreMensual @relation(fields: [cierreId], references: [id], onDelete: Restrict)
+  version     Int
+  desde       EstadoCierre
+  hacia       EstadoCierre
+  revision    Int
+  actorId     String
+  motivo      String
+  instrumento String?
+  fecha       DateTime      @default(now())
+
+  @@unique([cierreId, version])
+}
+
+/// Resumen consolidado de una revisión cerrada (snapshot inmutable con su huella).
+model CierreRevision {
+  id          String        @id @default(uuid())
+  cierreId    String
+  cierre      CierreMensual @relation(fields: [cierreId], references: [id], onDelete: Restrict)
+  revision    Int
+  actorId     String
+  motivo      String
+  resumen     Json
+  huella      String
+  diferencias Json?
+  fecha       DateTime      @default(now())
+
+  @@unique([cierreId, revision])
+}
+
+/// Libro de saldos: cada consumo, reversión o ajuste es un movimiento inmutable con clave de operación.
+model MovimientoSaldoLicencia {
+  id            String            @id @default(uuid())
+  institucionId String
+  institucion   Institucion       @relation(fields: [institucionId], references: [id], onDelete: Restrict)
+  docenteId     String
+  solicitudId   String
+  solicitud     SolicitudLicencia @relation(fields: [solicitudId], references: [id], onDelete: Restrict)
+  motivoId      String?
+  clave         String
+  tipo          String
+  dias          Int
+  unidad        String
+  reglaId       String?
+  regla         ReglaVariante?    @relation(fields: [reglaId], references: [id], onDelete: Restrict)
+  fecha         DateTime          @db.Date
+  actorId       String
+  creado        DateTime          @default(now())
+
+  @@unique([institucionId, clave])
+  @@index([docenteId, motivoId])
+  @@index([solicitudId])
 }

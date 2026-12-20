@@ -1,3 +1,4 @@
+import { segmentar, ambiguo } from '../../cargos/tramos';
 /**
  * Informes mensuales IL-01 e IL-02 según el instructivo oficial.
  * - IL-01: Informe mensual de licencias por enfermedad (agrupación 1). Período = el que otorga Reconocimientos
@@ -83,14 +84,14 @@ export async function construirIL(prisma: PrismaService, a: Actor, planilla: Pla
         ...(planilla === 'IL1' ? { instrumentos: { some: { tipo: 'DICTAMEN', favorable: { not: false } } } } : {}),
       },
       select: {
-        id: true, fechaDesde: true, fechaHasta: true, continua: true,
+        id: true, docenteId:true, incidencias:{where:{estado:{in:['PENDIENTE','EN_REVISION']}},select:{id:true},take:1}, fechaDesde: true, fechaHasta: true, continua: true,
         docente: { select: { dni: true, sexo: true, apellido: true, apellidoSoltera: true, nombre: true } },
         motivoNomenclador: { select: { agrupacion: true } },
         designaciones: {
           select: {
             revista: true,
             variante: { select: { codigo: true, encuadreLegal: true, revistas: true } },
-            designacion: { select: { situacionRevista: true, horasCatedra: true, cargo: { select: { nombre: true, codigoOficial: true, tipo: true } } } },
+            designacion: { select: { docenteId:true,periodos:{orderBy:{alta:'asc'}}, cargo: { select: { nombre: true, codigoOficial: true, tipo: true } } } },
           },
         },
         instrumentos: { select: { tipo: true, numero: true, favorable: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
@@ -102,6 +103,10 @@ export async function construirIL(prisma: PrismaService, a: Actor, planilla: Pla
   const filas: FilaIL[] = [];
   const observadas: { solicitudId: string; docente: string; problemas: string[] }[] = [];
   for (const s of sols) {
+    if(!s.designaciones.length || s.incidencias.length || s.designaciones.some(v=>v.designacion.docenteId!==s.docenteId)){
+      observadas.push({solicitudId:s.id,docente:s.docente.apellido,problemas:['Cobertura laboral pendiente de revisión']});
+      continue;
+    }
     const disp = s.instrumentos.find((i) => i.tipo === 'DISPOSICION');
     const res = s.instrumentos.find((i) => i.tipo === 'RESOLUCION');
     const instrumento = disp ? `D ${disp.numero}` : res ? `R ${res.numero}` : '';
@@ -110,11 +115,18 @@ export async function construirIL(prisma: PrismaService, a: Actor, planilla: Pla
     const periodoHasta = planilla === 'IL1' && rm ? rm.hasta : s.fechaHasta;
     const apellido = s.docente.apellidoSoltera || s.docente.apellido;
     for (const d of s.designaciones) {
-      const revista = d.revista ?? d.designacion.situacionRevista;
+      const tramos=segmentar(s.fechaDesde,s.fechaHasta,d.designacion.periodos);
+      const periodo=tramos[0];
+      if(!periodo.revista || ambiguo(tramos) || (d.revista && d.revista!==periodo.revista)){
+        observadas.push({solicitudId:s.id,docente:apellido,problemas:['Cobertura laboral ambigua o sin acreditar']});
+        continue;
+      }
+      const revista = periodo.revista;
       const problemas = validarFilaIL({
         planilla, dni: s.docente.dni, desde: periodoDesde, hasta: periodoHasta, continua: s.continua, codigo: d.variante?.codigo ?? null,
         articulo: d.variante?.encuadreLegal ?? null, articuloVariante: d.variante?.encuadreLegal ?? null, revista, revistasVariante: d.variante?.revistas ?? [],
       });
+
       if (!instrumento) problemas.push('Sin instrumento legal (disposición o resolución)');
       if (!d.designacion.cargo.codigoOficial) problemas.push(`El cargo "${d.designacion.cargo.nombre}" no tiene código de la Res. 872/02`);
       if (problemas.length) { observadas.push({ solicitudId: s.id, docente: `${apellido}, ${s.docente.nombre}`, problemas }); continue; }
@@ -122,7 +134,7 @@ export async function construirIL(prisma: PrismaService, a: Actor, planilla: Pla
       filas.push({
         solicitudId: s.id, dni: s.docente.dni, sexo: s.docente.sexo ?? '', apellidoNombre: `${apellido}, ${s.docente.nombre}`,
         codigoCargo: g.cargo.codigoOficial ?? '',
-        descripcionCargo: g.cargo.tipo === 'HORAS_CATEDRA' ? `${String(g.horasCatedra ?? 0).padStart(2, '0')} Hs. Cát.` : g.cargo.nombre,
+        descripcionCargo: g.cargo.tipo === 'HORAS_CATEDRA' ? `${String(periodo.horas).padStart(2, '0')} Hs. Cát.` : periodo.cargo ?? '',
         revista: letraRevista(revista), codigoLicencia: d.variante!.codigo, articulo: formatoArticulo(d.variante!.encuadreLegal),
         sancion: s.motivoNomenclador?.agrupacion === 4 ? d.variante!.codigo : '',
         instrumento, desde: dmy(periodoDesde), hasta: s.continua && planilla === 'IL2' ? 'continua' : dmy(periodoHasta),

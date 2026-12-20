@@ -163,11 +163,16 @@ ok(aud.total >= 8, `auditoría registró ${aud.total} movimientos de la solicitu
 ok((await req(dire.token, 'GET', '/auditoria')).status === 403, 'Dirección no accede a auditoría');
 
 // Refresh token
+import { GRACIA_ROTACION_MS } from '../dist/modules/auth/auth.service.js';
+import { setTimeout as esperar } from 'node:timers/promises';
 const rt = laura.cookie.split(';')[0];
 let rr = await fetch(API + '/auth/refresh', { method: 'POST', headers: { Cookie: rt, 'X-Requested-With': 'EduLicencias', 'X-Forwarded-For': ipAzar() } });
 ok(rr.status === 200, 'refresh con cookie rota la sesión');
 rr = await fetch(API + '/auth/refresh', { method: 'POST', headers: { Cookie: rt } });
 ok(rr.status === 403, 'refresh sin header anti-CSRF → 403');
+rr = await fetch(API + '/auth/refresh', { method: 'POST', headers: { Cookie: rt, 'X-Requested-With': 'EduLicencias' } });
+ok(rr.status === 200, 'refresh concurrente en el mismo contexto durante la gracia');
+await esperar(GRACIA_ROTACION_MS + 250);
 rr = await fetch(API + '/auth/refresh', { method: 'POST', headers: { Cookie: rt, 'X-Requested-With': 'EduLicencias' } });
 ok(rr.status === 401, 'reutilizar un refresh token ya rotado → 401 (y revoca sesiones)');
 

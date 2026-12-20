@@ -24,6 +24,7 @@ import { AsistenciasModule } from './modules/asistencias/asistencias.module';
 import { ReportesModule } from './modules/reportes/reportes.module';
 import { NomencladorModule } from './modules/nomenclador/nomenclador.module';
 import { SecretariaModule } from './modules/secretaria/secretaria.module';
+import { CierresModule } from './modules/cierres/cierres.module';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { SecretariaModule } from './modules/secretaria/secretaria.module';
     AutorizacionesModule,
     ReemplazosModule,
     AsistenciasModule,
+    CierresModule,
     ReportesModule,
     NomencladorModule,
     SecretariaModule,

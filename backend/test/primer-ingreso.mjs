@@ -24,6 +24,7 @@ export async function completarPrimerIngreso(req, email, password, token) {
 
 /** Inicia sesión; si la cuenta tiene el cambio de contraseña pendiente, lo completa y vuelve a iniciar sesión. */
 export async function loginCompleto(req, email, password) {
+  await reservarIngreso();
   let r = await req(null, 'POST', '/auth/login', { email, password });
   if (r.status === 200 && r.data.usuario?.debeCambiarPassword) {
     await completarPrimerIngreso(req, email, password, r.data.accessToken);
@@ -31,4 +32,18 @@ export async function loginCompleto(req, email, password) {
   }
   if (r.status !== 200) throw new Error(`login ${email}: ${r.status} ${JSON.stringify(r.data)}`);
   return r;
+}
+
+// Cada primer ingreso puede requerir tres inicios de sesión. Reservamos uno
+// adicional para la verificación explícita de cambio de clave del smoke.
+import { setTimeout as esperar } from 'node:timers/promises';
+import { LIMITES } from '../dist/common/throttling.js';
+let reservados = 1;
+export async function ventanaNueva() {
+  await esperar(LIMITES.loginPorIp.ttl + 250);
+  reservados = 0;
+}
+async function reservarIngreso() {
+  if (reservados + 3 > LIMITES.loginPorIp.limit) await ventanaNueva();
+  reservados += 3;
 }

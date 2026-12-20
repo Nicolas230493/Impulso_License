@@ -9,6 +9,7 @@ import { Alerta, Boton, Campo, Cargando, Dato, Encabezado, Input, Insignia, Moda
 import { EstadoSolicitudBadge } from '@/components/Estados';
 import { CATEGORIA, DIAS, ESTADO_LABORAL, fecha, hoyISO, REVISTA, tamanio, TURNO } from '@/utils/formato';
 import { P } from '@/utils/permisos';
+import HistorialLaboral from './HistorialLaboral';
 import DesignacionModal from './DesignacionModal';
 
 const PESTANAS = ['Datos', 'Designaciones', 'Documentación', 'Licencias'] as const;
@@ -92,6 +93,7 @@ export function FichaDocente({ id }: { id: string }) {
           {puede(P.DOCENTES_GESTIONAR) && <Boton variante="secundario" onClick={() => setNovedad(true)}>Novedad de RR.HH.</Boton>}
           {gestiona && <Boton onClick={() => setModalDesig({ abierta: true })}><Plus className="size-4" /> Nueva designación</Boton>}
         </>}>
+          <HistorialLaboral docenteId={id} filas={d.designaciones} gestiona={gestiona} acredita={puede(P.HISTORIA_ACREDITAR)}/>
           <Tabla
             filas={d.designaciones}
             clave={(x) => x.id}
@@ -105,7 +107,7 @@ export function FichaDocente({ id }: { id: string }) {
               ...(gestiona ? [{
                 titulo: '', celda: (x: Designacion) => x.activa && (
                   <div className="flex gap-1">
-                    <Boton variante="fantasma" onClick={() => setModalDesig({ abierta: true, d: x })} aria-label="Editar"><Pencil className="size-4" /></Boton>
+                    {puede(P.HISTORIA_ACREDITAR) && (x.periodos?.length??0)<=1 && <Boton variante="fantasma" onClick={() => setModalDesig({ abierta: true, d: x })} aria-label="Editar"><Pencil className="size-4" /></Boton>}
                     {d.designaciones.some((o) => o.id !== x.id && o.activa) && <Boton variante="fantasma" title="Licencia automática 2.11 sobre otra designación (arts. 319, 333 e y 342 e)" onClick={() => setAutomatica(x)}>2.11</Boton>}
                     <Boton variante="fantasma" onClick={() => {
                       if (!confirm('¿Dar de baja esta designación con fecha de hoy?')) return;
@@ -166,6 +168,7 @@ export function FichaDocente({ id }: { id: string }) {
           )}
         </Tarjeta>
       )}
+      {pestana === 'Licencias' && <LibroSaldos docenteId={id} />}
 
       <DesignacionModal docenteId={id} designacion={modalDesig.d} abierto={modalDesig.abierta} onCerrar={() => setModalDesig({ abierta: false })} />
       {automatica && <LicenciaAutomaticaModal nueva={automatica} otras={d.designaciones.filter((o) => o.id !== automatica.id && o.activa)} onCerrar={() => setAutomatica(undefined)} docenteId={id} />}
@@ -302,6 +305,7 @@ function NovedadModal({ docenteId, designaciones, onCerrar }: { docenteId: strin
 function DocumentosDocente({ docenteId }: { docenteId: string }) {
   const { puede } = useAuth();
   const [abierto, setAbierto] = useState(false);
+  const [corte,setCorte]=useState(hoyISO());
   const [anio, setAnio] = useState(String(new Date().getFullYear()));
   const [inf, setInf] = useState({ numeroNota: '', desde: '', hasta: '' });
   const [error, setError] = useState<string[]>();
@@ -311,6 +315,10 @@ function DocumentosDocente({ docenteId }: { docenteId: string }) {
     try { await fn(); } catch (e) { setError(mensajesError(e)); } finally { setOcupado(undefined); }
   };
   const base = `/secretaria/documentos/docentes/${docenteId}`;
+  const [pagina,ir]=useState(1);
+  const emitidas=useQuery({queryKey:['constancias',docenteId,corte,pagina],enabled:abierto && !!corte,
+    queryFn:async()=>(await api.get<{id:string;emitida:string;comparable:boolean;modificados:number;fueraDeCorte:number;nuevos:number}[]>(
+      base+'/constancias',{params:{corte,pagina}})).data});
   return (
     <>
       <Boton variante="secundario" onClick={() => setAbierto(true)}><FileText className="size-4" /> Documentos</Boton>
@@ -318,9 +326,19 @@ function DocumentosDocente({ docenteId }: { docenteId: string }) {
         <div className="space-y-4">
           <Alerta mensajes={error} />
           <div className="flex flex-wrap items-end gap-2">
-            <Boton variante="secundario" cargando={ocupado === 'c'} onClick={() => bajar('c', () => descargar(`${base}/constancia`, 'constancia-servicios.pdf', {}))}>Constancia de servicios</Boton>
+            <Campo etiqueta="Fecha de corte">{i=><Input id={i} type="date" value={corte} onChange={e=>{setCorte(e.target.value);ir(1)}}/>}</Campo>
+            <Boton variante="secundario" onClick={()=>bajar('vista',()=>descargar(`${base}/constancia`,'consulta.pdf',{corte,vistaPrevia:true}))}>Consulta histórica</Boton>
+            <Boton variante="secundario" cargando={ocupado === 'c'} onClick={() => bajar('c', async () => {await descargar(`${base}/constancia`, 'constancia-servicios.pdf', {corte});ir(1);await emitidas.refetch()})}>Constancia de servicios</Boton>
           </div>
           <div className="flex flex-wrap items-end gap-2">
+            {emitidas.error && <Alerta mensajes={mensajesError(emitidas.error)}/>}
+            {emitidas.data && (emitidas.data.length>0||pagina>1) && <details className="w-full text-sm">
+              <summary>Comparar con constancias del mismo corte</summary>
+              {emitidas.data.map(x=><p key={x.id}>{fecha(x.emitida)} · {x.id.slice(0,8)} · {!x.comparable?'Sin versiones históricas verificables':
+                x.modificados+' períodos modificados · '+x.nuevos+' nuevos · '+x.fueraDeCorte+' fuera del corte'}</p>)}
+              {pagina>1 && <Boton variante="fantasma" onClick={()=>ir(pagina-1)}>Anterior</Boton>}
+              {emitidas.data.length===20 && <Boton variante="fantasma" onClick={()=>ir(pagina+1)}>Siguiente</Boton>}
+            </details>}
             <Campo etiqueta="Año">{(i) => <Input id={i} type="number" className="w-24" value={anio} onChange={(e) => setAnio(e.target.value)} />}</Campo>
             <Boton variante="secundario" cargando={ocupado === 'p'} onClick={() => bajar('p', () => descargar(`${base}/planilla-personal?anio=${anio}`, `planilla-personal-${anio}.pdf`))}>Planilla de asistencia anual</Boton>
           </div>
@@ -339,5 +357,43 @@ function DocumentosDocente({ docenteId }: { docenteId: string }) {
         </div>
       </Modal>
     </>
+  );
+}
+
+// ───────── SPEC-003: libro de saldos (consumos, reversiones y ajustes) ─────────
+
+interface Libro {
+  movimientos: { id: string; fecha: string; tipo: string; dias: number; unidad: string; numero: string; solicitudId: string; reglaVersion: number | null; motivo: { codigo: string; nombre: string } }[];
+  totales: { motivo: { codigo: string; nombre: string }; consumido: number; reservado: number }[];
+}
+const TIPO_MOV: Record<string, string> = { CONSUMO: 'Consumo', REVERSION: 'Reversión', AJUSTE: 'Ajuste', MIGRACION: 'Saldo migrado' };
+
+function LibroSaldos({ docenteId }: { docenteId: string }) {
+  const navegar = useNavigate();
+  const q = useQuery({ queryKey: ['saldos', docenteId, 'movimientos'], queryFn: async () => (await api.get<Libro>(`/nomenclador/saldos/${docenteId}/movimientos`)).data });
+  if (q.isError) return null;
+  return (
+    <div className="mt-4">
+      <Tarjeta sinPadding titulo="Libro de saldos">
+        {q.isLoading ? <Cargando /> : (
+          <>
+            {!!q.data!.totales.length && (
+              <p className="px-4 py-2 text-sm text-slate-700">
+                {q.data!.totales.map((t) => `${t.motivo.codigo} ${t.motivo.nombre}: consumido ${t.consumido}${t.reservado ? `, en trámite ${t.reservado}` : ''}`).join(' · ')}
+              </p>
+            )}
+            <Tabla filas={q.data!.movimientos} clave={(m) => m.id} alClick={(m) => navegar(`/solicitudes/${m.solicitudId}`)} vacio="Sin movimientos asentados"
+              columnas={[
+                { titulo: 'Fecha', celda: (m) => fecha(m.fecha) },
+                { titulo: 'Solicitud', celda: (m) => <span className="font-mono text-xs">{m.numero}</span> },
+                { titulo: 'Motivo', celda: (m) => `${m.motivo.codigo} ${m.motivo.nombre}` },
+                { titulo: 'Movimiento', celda: (m) => TIPO_MOV[m.tipo] ?? m.tipo },
+                { titulo: 'Días', celda: (m) => (m.dias > 0 ? `+${m.dias}` : m.dias), className: 'text-center' },
+                { titulo: 'Regla', celda: (m) => (m.reglaVersion ? `v${m.reglaVersion}` : '—') },
+              ]} />
+          </>
+        )}
+      </Tarjeta>
+    </div>
   );
 }

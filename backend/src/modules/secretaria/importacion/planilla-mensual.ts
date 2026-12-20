@@ -146,8 +146,9 @@ export function anioDivision(texto: string): { anio: number | null; division: st
 
 /** Fecha de alta dentro del texto de la disposición: `1655/25 (15/04/25 - Cont)` → 2025-04-15. */
 export function fechaEnTexto(texto: string): string | null {
-  const m = /\b(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\b/.exec(texto);
-  if (!m) return null;
+  const fechas = [...texto.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\b/g)];
+  if (fechas.length!==1) return null;
+  const m=fechas[0];
   const anio = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
   const d = new Date(Date.UTC(anio, Number(m[2]) - 1, Number(m[1])));
   return d.getUTCDate() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 ? d.toISOString().slice(0, 10) : null;

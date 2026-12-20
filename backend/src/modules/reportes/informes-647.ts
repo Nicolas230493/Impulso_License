@@ -1,3 +1,4 @@
+import { proyectarObligaciones } from '../asistencias/obligaciones';
 /**
  * Informes de la adecuación normativa (fase 4): planillas IL1 e IL2, estadística mensual, concepto anual (art. 348) y
  * registro de prórrogas del art. 347. Reemplazan las planillas que hoy arma Secretaría a mano.
@@ -98,12 +99,13 @@ async function licenciasPorDocente(prisma: PrismaService, a: Actor, desde: Date,
 }
 
 async function asistenciaPorDocente(prisma: PrismaService, a: Actor, desde: Date, hasta: Date, docenteId?: string) {
-  const regs = await prisma.asistencia.findMany({ where: { institucionId: a.institucionId, fecha: { gte: desde, lte: hasta }, docenteId } });
+  const filas=await proyectarObligaciones(prisma,a.institucionId,desde,hasta,{docenteId});
+  const regs=filas.flatMap(x=>x.aplica&&x.registro&&!x.conflictos.length&&x.clasificacion!=='LICENCIA'?[x.registro]:[]);
   const acc = new Map<string, { justificadas: number; injustificadas: number; tardanzas: number; conAviso: number; sinAviso: number }>();
   for (const r of regs) {
     const x = acc.get(r.docenteId) ?? { justificadas: 0, injustificadas: 0, tardanzas: 0, conAviso: 0, sinAviso: 0 };
     if (r.estado === 'AUSENTE') { if (r.justificada) x.justificadas++; else x.injustificadas++; }
-    if (r.estado === 'TARDANZA') x.tardanzas++;
+    if (r.tardanza>0) x.tardanzas++;
     if (r.aviso === 'CON_AVISO') x.conAviso++;
     if (r.aviso === 'SIN_AVISO') x.sinAviso++;
     acc.set(r.docenteId, x);
@@ -130,19 +132,19 @@ export const INFORMES_647: Record<string, DefinicionInforme> = {
       const [lic, asis, docentes] = await Promise.all([
         licenciasPorDocente(prisma, a, m.desde, m.hasta),
         asistenciaPorDocente(prisma, a, m.desde, m.hasta),
-        prisma.docente.findMany({ where: { institucionId: a.institucionId, estadoLaboral: 'ACTIVO' }, orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }] }),
+        prisma.docente.findMany({ where: { institucionId: a.institucionId, OR:[{designaciones:{some:{periodos:{some:{alta:{lte:m.hasta},OR:[{baja:null},{baja:{gte:m.desde}}]}}}}},{asistencias:{some:{fecha:{gte:m.desde,lte:m.hasta}}}}] }, orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }] }),
       ]);
       return {
-        titulo: `Estadística mensual ${String(m.mes).padStart(2, '0')}/${m.anio}`, parametros: { mes: `${String(m.mes).padStart(2, '0')}/${m.anio}` },
+        titulo: `Borrador · Estadística mensual ${String(m.mes).padStart(2, '0')}/${m.anio}`, parametros: { mes: `${String(m.mes).padStart(2, '0')}/${m.anio}` },
         columnas: [
           { clave: 'legajo', titulo: 'Legajo', ancho: 8 }, { clave: 'docente', titulo: 'Docente', ancho: 28 }, { clave: 'dni', titulo: 'DNI', ancho: 10 },
           { clave: 'salud', titulo: 'Salud', ancho: 8 }, { clave: 'otras', titulo: 'Otras lic.', ancho: 9 }, { clave: 'permisos', titulo: 'Permisos', ancho: 9 },
-          { clave: 'injustificadas', titulo: 'Inasist. injust.', ancho: 10 }, { clave: 'tardanzas', titulo: 'Tardanzas', ancho: 9 }, { clave: 'total', titulo: 'Total días', ancho: 9 },
+          { clave: 'injustificadas', titulo: 'Inasist. injust.', ancho: 10 }, { clave: 'tardanzas', titulo: 'Tardanzas', ancho: 9 }, { clave: 'total', titulo: 'Días lic.', ancho: 9 },
         ],
         filas: docentes.map((d) => {
           const l = lic.get(d.id), x = asis.get(d.id);
           const salud = l?.porAgrupacion[1] ?? 0, otras = (l?.porAgrupacion[2] ?? 0) + (l?.porAgrupacion[0] ?? 0), permisos = l?.porAgrupacion[3] ?? 0;
-          return { legajo: d.legajo, docente: nombre(d), dni: d.dni, salud, otras, permisos, injustificadas: x?.injustificadas ?? 0, tardanzas: x?.tardanzas ?? 0, total: salud + otras + permisos + (x?.injustificadas ?? 0) };
+          return { legajo: d.legajo, docente: nombre(d), dni: d.dni, salud, otras, permisos, injustificadas: x?.injustificadas ?? 0, tardanzas: x?.tardanzas ?? 0, total: salud + otras + permisos };
         }),
       };
     },
@@ -159,7 +161,7 @@ export const INFORMES_647: Record<string, DefinicionInforme> = {
         prisma.docente.findMany({ where: { institucionId: a.institucionId, id: p.docenteId }, orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }] }),
       ]);
       return {
-        titulo: `Inasistencias para el concepto anual ${anio}`, parametros: { anio: String(anio) },
+        titulo: `Borrador · Inasistencias para el concepto anual ${anio}`, parametros: { anio: String(anio) },
         columnas: [
           { clave: 'legajo', titulo: 'Legajo', ancho: 8 }, { clave: 'docente', titulo: 'Docente', ancho: 28 }, { clave: 'licencias', titulo: 'Licencias', ancho: 9 },
           { clave: 'dias', titulo: 'Días de licencia', ancho: 10 }, { clave: 'justificadas', titulo: 'Inasist. justif.', ancho: 10 }, { clave: 'injustificadas', titulo: 'Inasist. injust.', ancho: 10 },

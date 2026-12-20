@@ -14,11 +14,14 @@ export interface DniNormalizado { dni: string | null; problema?: string }
  */
 export function normalizarDni(valor: unknown): DniNormalizado {
   if (valor === null || valor === undefined || valor === '') return { dni: null, problema: 'Falta el DNI' };
-  const texto = typeof valor === 'number' ? String(Math.trunc(valor)) : String(valor).trim();
+  if(typeof valor==='number' && !Number.isSafeInteger(valor)) return {dni:null,problema:'DNI numérico inválido'};
+  const texto = String(valor).trim();
   if (/[^\d.,\s-]/.test(texto)) return { dni: null, problema: `DNI con caracteres inválidos: "${texto}"` };
   const digitos = texto.replace(/\D/g, '');
   if (digitos.length > 8) return { dni: null, problema: `DNI con dígitos de más: "${texto}"` };
   if (digitos.length < 7) return { dni: null, problema: `DNI incompleto: "${texto}"` };
+  if (!/^(?:\d{7,8}|\d{1,2}([.,\s-])\d{3}\1\d{3})\.?$/.test(texto))
+    return {dni:null,problema:'DNI con separadores ambiguos'};
   return { dni: digitos };
 }
 

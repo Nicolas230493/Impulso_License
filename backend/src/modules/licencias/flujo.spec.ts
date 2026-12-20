@@ -102,8 +102,15 @@ describe('edición condicionada (hallazgo 16)', () => {
 
 describe('reemplazos atómicos (hallazgo 15)', () => {
   it('dos cambios concurrentes del mismo reemplazo: uno gana, el otro 409', async () => {
-    const rem = almacen({ id: 'r1', version: 0, estado: 'PROPUESTO', observaciones: null, suplentes: [], titular: {}, designacion: { cargo: {} } });
-    const tx = { reemplazo: rem };
+    const fechaDesde=new Date('2026-03-01'),fechaHasta=new Date('2026-03-15');
+    const rem = almacen({ id: 'r1', titularId:'t1',designacionId:'d1',fechaDesde,fechaHasta,version: 0, estado: 'PROPUESTO', observaciones: null, suplentes: [], titular: {}, designacion: { cargo: {} } });
+    const tx = {
+      reemplazo: rem,
+      $queryRaw:jest.fn().mockResolvedValue([{id:'t1'}]),
+      periodoDesignacion:{findMany:jest.fn().mockResolvedValue([{
+        id:'p1',alta:fechaDesde,baja:null,revista:'TITULAR',revision:1,contexto:{tipo:'CARGO',cargo:'Bedel'},
+      }])},
+    };
     const prisma = { $transaction: (fn: (t: unknown) => unknown) => fn(tx) };
     const svc = new ReemplazosService(prisma as never, { registrar: jest.fn() } as never, { notificar: jest.fn(), usuarioDeDocente: jest.fn() } as never);
     const resultados = await Promise.allSettled([
@@ -114,6 +121,7 @@ describe('reemplazos atómicos (hallazgo 15)', () => {
     const rechazo = resultados.find((r) => r.status === 'rejected') as PromiseRejectedResult;
     expect(rechazo.reason).toBeInstanceOf(ConflictException);
     expect(rem.fila.version).toBe(1);
+    expect(tx.periodoDesignacion.findMany).toHaveBeenCalledWith({where:{designacionId:'d1'}});
   });
 });
 

@@ -1,3 +1,4 @@
+import { alCorte } from '../cargos/vigencia';
 import { ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -5,7 +6,8 @@ import { Actor, tienePermiso } from '../../common/actor';
 import { P } from '../../common/permisos';
 import { accesoCompleto, CODIGO_TIPO_RESERVADO, ETIQUETA_TIPO_RESERVADO } from '../../common/sensitive/sensitive-data.policy';
 import { parseFecha, seSuperponen } from '../../common/fechas';
-import { diasConHorario, iniciosAntiguedad, noLaborables } from './calendario.service';
+import { eventos, paraLicencia } from '../asistencias/calendario';
+import { iniciosAntiguedad } from './calendario.service';
 import { diasEnUnidad, diasSuperpuestos, duracionEnDias, topeAplicable, ventanaPeriodo } from './calculo';
 import { evaluarRegla, LicenciaPrevia } from './evaluador';
 import { parsearRegla, ReglaDefinicion, Revista } from './regla.schema';
@@ -29,6 +31,8 @@ export interface PedidoEvaluacion {
   ampliaciones?: string[];
   /** Solicitud que se está editando: no cuenta contra sí misma. */
   excluirSolicitudId?: string;
+  /** SPEC-003: regla congelada al presentar, por designación. Una versión posterior no reinterpreta la solicitud. */
+  reglas?: { designacionId: string; reglaId: string }[];
 }
 
 export type ResultadoSolicitud = Awaited<ReturnType<ReglasLicenciaService['evaluar']>>;
@@ -95,22 +99,28 @@ export class ReglasLicenciaService {
     if (variantes.length !== new Set(varianteDe.values()).size) throw new NotFoundException('Variante del nomenclador inexistente');
     if (new Set(variantes.map((v) => v.motivoId)).size > 1) throw new UnprocessableEntityException('Todas las designaciones deben pedir el mismo motivo');
     const motivo = variantes[0].motivo;
-    const reglas = new Map<string, NonNullable<Awaited<ReturnType<typeof reglaVigente>>>>();
-    for (const v of variantes) {
-      const vig = await reglaVigente(db, v.id, desde);
-      if (!vig) throw new UnprocessableEntityException(`La variante ${v.codigo} no tiene una regla vigente al ${p.desde}`);
-      reglas.set(v.id, vig);
+    // Regla por designación: la congelada al presentar o, si no hay, la vigente al inicio.
+    const congeladas = new Map((p.reglas ?? []).map((x) => [x.designacionId, x.reglaId]));
+    const reglas = new Map<string, NonNullable<Awaited<ReturnType<typeof reglaVigente>>> & { congelada: boolean }>();
+    for (const id of new Set(p.designacionIds)) {
+      const v = variantes.find((x) => x.id === varianteDe.get(id))!;
+      const fija = congeladas.get(id);
+      const r = fija ? await db.reglaVariante.findFirst({ where: { id: fija, varianteId: v.id } }) : null;
+      const vig = r ? { ...r, regla: parsearRegla(r.definicion) } : fija ? null : await reglaVigente(db, v.id, desde);
+      if (!vig) throw new UnprocessableEntityException(fija ? `La regla congelada de la variante ${v.codigo} no corresponde` : `La variante ${v.codigo} no tiene una regla vigente al ${p.desde}`);
+      reglas.set(id, { ...vig, congelada: !!r });
     }
 
     const docente = await db.docente.findFirst({
       where: { id: p.docenteId, institucionId: a.institucionId },
-      include: { designaciones: { include: { horarios: true } } },
+      include: { designaciones: { include: { horarios: true, ediciones:true, periodos:true } } },
     });
     if (!docente) throw new NotFoundException('Docente no encontrado');
+    docente.designaciones=docente.designaciones.map(d=>alCorte(d,desde,hasta));
     const elegidas = docente.designaciones.filter((d) => p.designacionIds.includes(d.id));
     if (elegidas.length !== new Set(p.designacionIds).size) throw new UnprocessableEntityException('Alguna designación no pertenece al docente');
     const vigentesEnPeriodo = docente.designaciones.filter((d) => d.activa && d.fechaDesde <= hasta && (!d.fechaHasta || d.fechaHasta >= desde));
-    const feriados = await noLaborables(db, a.institucionId, desde, hasta);
+    const feriados = await eventos(db, a.institucionId, desde, hasta);
 
     const usos = await usosDelDocente(db, docente.id, p.excluirSolicitudId);
     const delMotivo = usos.filter((u) => u.motivoId === motivo.id);
@@ -120,9 +130,11 @@ export class ReglasLicenciaService {
 
     const porDesignacion = elegidas.map((d) => {
       const variante = variantes.find((v) => v.id === varianteDe.get(d.id))!;
-      const { regla } = reglas.get(variante.id)!;
+      const vigente = reglas.get(d.id)!;
+      const { regla } = vigente;
       // Días laborables: los de la semana con horario en ESTA designación.
-      const diasPedidos = diasEnUnidad(regla.unidad, desde, hasta, { noLaborables: feriados, diasConHorario: diasConHorario([d]) });
+      const cal=paraLicencia(feriados,desde,hasta,[d],regla.unidad);
+      const diasPedidos=diasEnUnidad(regla.unidad,desde,hasta,cal);
       const ventana = ventanaPeriodo(regla.periodoTope, desde, { inicioTitular });
       const usadosEnPeriodo = delMotivo.reduce((s, u) => s + diasEnVentana(u, ventana.desde, ventana.hasta), 0);
       const r = evaluarRegla(regla, {
@@ -140,12 +152,12 @@ export class ReglasLicenciaService {
       });
       return {
         designacionId: d.id, revista: d.situacionRevista, varianteId: variante.id, varianteCodigo: variante.codigo,
-        encuadreLegal: variante.encuadreLegal, pctHaberes: variante.pctHaberes, reglaVersion: reglas.get(variante.id)!.version,
-        diasPedidos, ventanaTope: ventana.clave, ...r,
+        encuadreLegal: variante.encuadreLegal, pctHaberes: variante.pctHaberes, reglaVersion: vigente.version, reglaId: vigente.id, reglaCongelada: vigente.congelada,
+        diasPedidos, calendario:{unidad:regla.unidad, excluidos:[...cal.noLaborables], programados:[...cal.programados]}, ventanaTope: ventana.clave, ...r,
       };
     });
 
-    const primera = reglas.get(variantes[0].id)!;
+    const primera = reglas.get(elegidas[0]?.id ?? p.designacionIds[0])!;
     return {
       motivo: { id: motivo.id, codigo: motivo.codigo, nombre: motivo.nombre },
       regla: {
@@ -171,9 +183,10 @@ export class ReglasLicenciaService {
    */
   async recalcularSaldos(a: Actor, docenteId: string, fecha = new Date(), db: Cliente = this.prisma, verificarPermiso = true) {
     if (verificarPermiso && a.docenteId !== docenteId && ![P.DOCENTES_VER, P.LICENCIAS_VER_TODAS].some((x) => tienePermiso(a, x))) throw new ForbiddenException();
-    const docente = await db.docente.findFirst({ where: { id: docenteId, institucionId: a.institucionId }, include: { designaciones: true } });
+    const docente = await db.docente.findFirst({ where: { id: docenteId, institucionId: a.institucionId }, include: { designaciones: {include:{periodos:true}} } });
     if (!docente) throw new NotFoundException('Docente no encontrado');
     const hoy = parseFecha(fecha);
+    docente.designaciones=docente.designaciones.map(d=>alCorte(d,hoy));
     const usos = await usosDelDocente(db, docenteId);
     const motivos = [...new Set(usos.map((u) => u.motivoId))];
     const saldos = [];

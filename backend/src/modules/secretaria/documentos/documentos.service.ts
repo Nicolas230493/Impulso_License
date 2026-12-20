@@ -1,3 +1,9 @@
+import { proyectarObligaciones, totales } from '../../asistencias/obligaciones';
+import { eventos, excluidos } from '../../asistencias/calendario';
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { ambiguo, segmentar, Fuente } from '../../cargos/tramos';
+import { createHash, randomUUID } from 'crypto';
+import { bloquearDocente, cruza, fechaCivil, vigentesEnIntervalo } from '../../cargos/vigencia';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { EstadoSolicitud } from '@prisma/client';
 import ExcelJS from 'exceljs';
@@ -7,7 +13,7 @@ import { P } from '../../../common/permisos';
 import { diasCorridos, hoy, parseFecha } from '../../../common/fechas';
 import { accesoCompleto, ETIQUETA_TIPO_RESERVADO } from '../../../common/sensitive/sensitive-data.policy';
 import { NOMBRE_APP, PIE_INFORMES } from '../../reportes/exportar';
-import { formatoArticulo, letraRevista, numeroRRHH, obligacionesMes, SIGLAS_LICENCIA } from '../normalizacion';
+import { formatoArticulo, letraRevista, numeroRRHH, SIGLAS_LICENCIA } from '../normalizacion';
 import { construirIL, InformeIL, PlanillaIL } from './il';
 import { ColumnaTabla, dm, dmy, enLetras, fechaLarga, generarPdf, MESES, tabla } from './pdf';
 import { ConstanciaServiciosDto, InformeDocenteDto, NotaElevacionDto } from '../secretaria.dto';
@@ -51,10 +57,8 @@ export class DocumentosService {
   }
 
   private async diasNoLaborables(a: Actor, desde: Date, hasta: Date) {
-    const f = await this.prisma.feriado.findMany({ where: { institucionId: a.institucionId, fecha: { lte: hasta }, OR: [{ fecha: { gte: desde } }, { fechaHasta: { gte: desde } }] }, orderBy: { fecha: 'asc' } });
-    const dias = new Set<string>();
-    for (const x of f) for (let d = x.fecha; d <= (x.fechaHasta ?? x.fecha); d = new Date(d.getTime() + 86_400_000)) dias.add(d.toISOString().slice(0, 10));
-    return { feriados: f, dias };
+    const feriados=await eventos(this.prisma,a.institucionId,desde,hasta);
+    return {feriados,dias:excluidos(feriados,desde,hasta)};
   }
 
   // ─────────── IL-01 / IL-02 ───────────
@@ -66,11 +70,30 @@ export class DocumentosService {
   /** PDF con el diseño del modelo oficial: encabezado, folios numerados (15 filas por folio) y pie de firma en cada uno. */
   async ilPdf(a: Actor, planilla: PlanillaIL, anio: number, mes: number) {
     const inf = await this.il(a, planilla, anio, mes);
+    if(inf.observadas.some(x=>x.problemas.some(p=>p.startsWith('Cobertura laboral'))))
+      throw new ConflictException('Hay filas sin cobertura histórica inequívoca');
     const buffer = await generarPdf({ titulo: inf.titulo, layout: 'landscape', margin: 28 }, (doc) => dibujarIL(doc, inf));
     return { nombre: `${planilla === 'IL1' ? 'IL-01' : 'IL-02'}-${anio}-${String(mes).padStart(2, '0')}.pdf`, buffer };
   }
 
   // ─────────── Planilla mensual de asistencia ───────────
+
+  async tramosMensuales(a:Actor,anio:number,mes:number,pagina:number) {
+    if(!tienePermiso(a,P.REPORTES_VER)) throw new ForbiddenException();
+    if(!Number.isInteger(anio)||anio<1900||anio>9999||!Number.isInteger(mes)||mes<1||mes>12||
+       !Number.isSafeInteger(pagina)||pagina<1||pagina>100000)throw new BadRequestException('Mes, año o página inválidos');
+    const desde=inicioDeMes(anio,mes),hasta=finDeMes(anio,mes);
+    const filas=await this.prisma.designacion.findMany({
+      where:{docente:{institucionId:a.institucionId},...enVentana(desde,hasta)},
+      orderBy:{id:'asc'},skip:(pagina-1)*50,take:50,
+      select:{id:true,docenteId:true,docente:{select:{nombre:true,apellido:true}},periodos:{where:vigentesEnIntervalo(desde,hasta)},
+        asistencias:{where:{fecha:{gte:desde,lte:hasta}},select:{fecha:true}},
+        solicitudes:{where:{solicitud:{estado:{in:OTORGADAS},fechaDesde:{lte:hasta},fechaHasta:{gte:desde}}},
+          select:{solicitud:{select:{docenteId:true,institucionId:true,fechaDesde:true,fechaHasta:true,incidencias:revisiones}}}}}
+    });
+    return filas.map(g=>({designacionId:g.id,docente:g.docente,tramos:segmentar(desde,hasta,g.periodos),
+      advertencia:problemaPlanilla(g,desde,hasta,a.institucionId)}));
+  }
 
   async planillaMensual(a: Actor, anio: number, mes: number) {
     const desde = inicioDeMes(anio, mes), hasta = finDeMes(anio, mes);
@@ -79,30 +102,38 @@ export class DocumentosService {
       this.prisma.calendarioEscolar.findUnique({ where: { institucionId_anio_mes: { institucionId: a.institucionId, anio, mes } } }),
       this.diasNoLaborables(a, desde, hasta),
       this.prisma.designacion.findMany({
-        where: { docente: { institucionId: a.institucionId }, fechaDesde: { lte: hasta }, OR: [{ fechaHasta: null }, { fechaHasta: { gte: desde } }] },
+        where: { docente: { institucionId: a.institucionId }, ...enVentana(desde,hasta) },
         include: {
+          periodos:true,
           docente: { select: { id: true, apellido: true, nombre: true, dni: true } }, cargo: true, espacio: { include: { carrera: true } }, sede: true,
           asistencias: { where: { fecha: { gte: desde, lte: hasta } }, orderBy: { fecha: 'asc' } },
           solicitudes: {
             where: { solicitud: { estado: { in: OTORGADAS }, fechaDesde: { lte: hasta }, fechaHasta: { gte: desde } } },
-            select: { solicitud: { select: { fechaDesde: true, fechaHasta: true, continua: true, motivoNomenclador: { select: { codigo: true, agrupacion: true } } } } },
+            select: { solicitud: { select: { docenteId:true,institucionId:true,incidencias:revisiones,fechaDesde: true, fechaHasta: true, continua: true, motivoNomenclador: { select: { codigo: true, agrupacion: true } } } } },
           },
         },
         orderBy: [{ docente: { apellido: 'asc' } }, { docente: { nombre: 'asc' } }],
       }),
     ]);
-    const habiles = calendario?.diasClase ?? diasHabiles(anio, mes, dias);
+    const filasHistoricas=designaciones.map(g=>{
+      const problema=problemaPlanilla(g,desde,hasta,a.institucionId);
+      if(problema) throw new ConflictException(problema);
+      const t=segmentar(desde,hasta,g.periodos).find(x=>x.periodoId)!;
+      return {...g,atributos:t};
+    });
+    const franjas=await proyectarObligaciones(this.prisma,a.institucionId,desde,hasta);
+    const habiles = diasHabiles(anio, mes, dias);
     const wb = new ExcelJS.Workbook();
     wb.creator = NOMBRE_APP;
     const ws = wb.addWorksheet(`${MESES[mes - 1].toUpperCase()} ${anio}`.slice(0, 31), { pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
     const encabezado = [
-      [inst.nombre],
+      [inst.nombre + " · BORRADOR INTERNO · Cómputos institucionales pendientes"],
       [`CUE: ${inst.cue ?? ''}`, '', `CUOF: ${inst.cuof ?? ''}`, '', `Región: ${inst.region ?? ''}`],
-      [`Mes: ${MESES[mes - 1]} ${anio}`, '', `Días hábiles: ${habiles}`],
+      [`Mes: ${MESES[mes - 1]} ${anio}`, '', `Hábiles generales: ${habiles} · CL informado: ${calendario?.diasClase??"—"}`],
       [feriados.length ? `Feriados y asuetos: ${feriados.map((f) => `${dm(f.fecha)} ${f.descripcion}`).join('; ')}` : 'Feriados y asuetos: —'],
     ];
     encabezado.forEach((f, i) => { const r = ws.addRow(f); if (i === 0) r.font = { bold: true, size: 13 }; });
-    const COLS = ['Nombre y apellido', 'DNI', 'Cant. Cargo', 'Sit. Rev.', 'Disposición', 'Unidad Curricular', 'Año', 'Carrera', 'Días', 'Días licencias y permisos', 'Total días licencia', 'Inas. otras causas', 'Inas. justif.', 'Paro', 'Inasistencias', 'Observaciones'];
+    const COLS = ['Nombre y apellido', 'DNI', 'Cant. Cargo', 'Sit. Rev.', 'Disposición', 'Unidad Curricular', 'Año', 'Carrera', 'Franjas', 'Días licencias y permisos', 'Total días licencia', 'Inas. otras causas', 'Inas. justif.', 'Paro', 'Inasistencias', 'Observaciones'];
     const ANCHOS = [28, 11, 7, 6, 18, 28, 6, 8, 6, 30, 8, 18, 18, 6, 18, 20];
     const listado = (titulo: string, filtro: (d: (typeof designaciones)[number]) => boolean) => {
       ws.addRow([]);
@@ -111,7 +142,7 @@ export class DocumentosService {
       cab.font = { bold: true };
       cab.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE5E7EB' } }; c.alignment = { wrapText: true, vertical: 'middle' }; c.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } }; });
       let totDias = 0, totLic = 0;
-      for (const d of designaciones.filter(filtro)) {
+      for (const d of filasHistoricas.filter(filtro)) {
         const lic: string[] = [], otras: string[] = [], justif: string[] = [];
         let diasLic = 0;
         for (const { solicitud: s } of d.solicitudes) {
@@ -122,18 +153,20 @@ export class DocumentosService {
           else if (agr >= 4) otras.push(texto);
           else { lic.push(texto); diasLic += diasCorridos(ini, fin); }
         }
-        const fechas = (pred: (x: (typeof d.asistencias)[number]) => boolean) => d.asistencias.filter(pred).map((x) => dm(x.fecha));
+        const propias=franjas.filter(x=>x.designacionId===d.id&&!x.reemplazoDocenteId);
+        const resumen=totales(propias);
+        const fechas = (pred: (x: (typeof d.asistencias)[number]) => boolean) => propias.filter(x=>x.clasificacion==='AUSENTE'&&x.registro&&pred(x.registro)).map(x=>dm(x.registro!.fecha)+' '+x.horario?.horaDesde);
         justif.push(...fechas((x) => x.estado === 'AUSENTE' && x.justificada));
-        const paro = d.asistencias.filter((x) => x.estado === 'PARO').length;
+        const paro=resumen.paros;
         const injust = fechas((x) => x.estado === 'AUSENTE' && !x.justificada);
         const esCargo = d.cargo.tipo === 'CARGO';
-        const obligaciones = obligacionesMes({ horasCatedra: d.horasCatedra, esCargo });
+        const obligaciones = resumen.programadas;
         totDias += obligaciones; totLic += diasLic;
         const r = ws.addRow([
-          `${d.docente.apellido}, ${d.docente.nombre}`, Number(d.docente.dni), esCargo ? 1 : d.horasCatedra ?? '', letraRevista(d.situacionRevista),
-          d.resolucion ?? d.instrumentoNumero ?? '', esCargo ? d.cargo.nombre : d.espacio?.nombre ?? d.cargo.nombre,
-          d.espacio?.anioCarrera ? `${d.espacio.anioCarrera}°${d.espacio.division ?? ''}` : '', d.espacio?.carrera?.sigla ?? d.sede?.nombre ?? '',
-          obligaciones, lic.join(', '), diasLic || '', otras.join(', '), justif.join(', '), paro || '', injust.join(', '), '',
+          `${d.docente.apellido}, ${d.docente.nombre}`, Number(d.docente.dni), esCargo ? 1 : d.atributos.horas ?? '', letraRevista(d.atributos.revista!),
+          d.atributos.instrumento ?? '', esCargo ? d.atributos.cargo : d.atributos.materia ?? d.atributos.cargo,
+          d.espacio?.anioCarrera ? `${d.espacio.anioCarrera}°${d.espacio.division ?? ''}` : '', d.atributos.carrera ?? '',
+          propias.some(x=>x.clasificacion==='SIN_ACREDITAR')?'Pendiente':obligaciones, lic.join(', '), diasLic || '', otras.join(', '), justif.join(', '), paro || '', injust.join(', '), resumen.pendientes+' pendientes / '+resumen.conflictos+' revisiones',
         ]);
         r.alignment = { wrapText: true, vertical: 'top' };
         r.eachCell({ includeEmpty: true }, (c) => { c.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } }; });
@@ -168,32 +201,40 @@ export class DocumentosService {
       this.prisma.calendarioEscolar.findMany({ where: { institucionId: a.institucionId, anio } }),
       this.diasNoLaborables(a, desde, hasta),
       this.prisma.designacion.findMany({
-        where: { docenteId, fechaDesde: { lte: hasta }, OR: [{ fechaHasta: null }, { fechaHasta: { gte: desde } }] },
+        where: { docenteId, ...enVentana(desde,hasta) },
         include: {
+          periodos:true,
           cargo: true, espacio: { include: { carrera: true } },
           asistencias: { where: { fecha: { gte: desde, lte: hasta } } },
           solicitudes: {
             where: { solicitud: { estado: { in: OTORGADAS }, fechaDesde: { lte: hasta }, fechaHasta: { gte: desde } } },
-            select: { variante: { select: { encuadreLegal: true } }, solicitud: { select: { fechaDesde: true, fechaHasta: true, instrumentos: { where: { tipo: { in: ['DISPOSICION', 'RESOLUCION'] } }, select: { numero: true } } } } },
+            select: { variante: { select: { encuadreLegal: true } }, solicitud: { select: { docenteId:true,institucionId:true,incidencias:revisiones,fechaDesde: true, fechaHasta: true, instrumentos: { where: { tipo: { in: ['DISPOSICION', 'RESOLUCION'] } }, select: { numero: true } } } } },
           },
         },
         orderBy: { fechaDesde: 'asc' },
       }),
     ]);
     if (!designaciones.length) throw new NotFoundException(`El docente no tiene designaciones en ${anio}`);
+    const filasHistoricas=designaciones.map(g=>{
+      const problema=problemaPlanilla(g,desde,hasta,a.institucionId);
+      if(problema) throw new ConflictException(problema);
+      const t=segmentar(desde,hasta,g.periodos).find(x=>x.periodoId)!;
+      return {...g,atributos:t};
+    });
+    const franjas=await proyectarObligaciones(this.prisma,a.institucionId,desde,hasta,{docenteId});
     const cal = new Map(calendario.map((c) => [c.mes, c]));
     const buffer = await generarPdf({ titulo: `Planilla de asistencia ${anio}`, layout: 'landscape', margin: 28 }, (doc) => {
-      designaciones.forEach((g, i) => {
+      filasHistoricas.forEach((g, i) => {
         if (i) doc.addPage();
         doc.font('Helvetica-Bold').fontSize(11).text(inst.nombre, { align: 'center' });
-        doc.fontSize(10).text(`Planilla de asistencia, inasistencias y licencias ${anio}`, { align: 'center' });
+        doc.fontSize(10).text(`BORRADOR INTERNO · Asistencia y licencias ${anio} · CL/OC/J/I/D/H por validar`, { align: 'center' });
         doc.moveDown(0.4).font('Helvetica').fontSize(8.5)
-          .text(`Apellido y nombres: ${docente.apellido}, ${docente.nombre}     D.N.I.: ${dniConPuntos(docente.dni)}     Situación de revista: ${REVISTA_LARGA[g.situacionRevista]}`)
-          .text(g.cargo.tipo === 'CARGO' ? `Cargo: ${g.cargo.nombre}` : `Horas cátedra: ${g.horasCatedra ?? ''} · ${g.espacio?.nombre ?? ''}${g.espacio?.carrera ? ` (${g.espacio.carrera.sigla})` : ''}${g.espacio?.anioCarrera ? ` · ${g.espacio.anioCarrera}° año` : ''}`);
+          .text(`Apellido y nombres: ${docente.apellido}, ${docente.nombre}     D.N.I.: ${dniConPuntos(docente.dni)}     Situación de revista: ${REVISTA_LARGA[g.atributos.revista!]}`)
+          .text(g.cargo.tipo === 'CARGO' ? `Cargo: ${g.atributos.cargo}` : `Horas cátedra: ${g.atributos.horas ?? ''} · ${g.atributos.materia ?? ''}${g.atributos.carrera ? ` (${g.atributos.carrera})` : ''}${g.espacio?.anioCarrera ? ` · ${g.espacio.anioCarrera}° año` : ''}`);
         doc.moveDown(0.4);
         const cols: ColumnaTabla[] = [
           { titulo: 'Mes', ancho: 52 }, { titulo: 'Cal. CL', ancho: 30, alinear: 'center' }, { titulo: 'Cal. OC', ancho: 30, alinear: 'center' },
-          { titulo: 'Asist. CL', ancho: 34, alinear: 'center' }, { titulo: 'Inasistencias (fechas)', ancho: 110 }, { titulo: 'Tard. J/I', ancho: 36, alinear: 'center' },
+          { titulo: 'Pres. franjas', ancho: 34, alinear: 'center' }, { titulo: 'Inasistencias (fechas)', ancho: 110 }, { titulo: 'Tard. J/I', ancho: 36, alinear: 'center' },
           { titulo: 'Retiro J/I', ancho: 36, alinear: 'center' }, { titulo: 'Licencias D/H', ancho: 100 }, { titulo: 'Disp./Resol. N°', ancho: 66 }, { titulo: 'Art.', ancho: 46 },
           { titulo: 'Paros', ancho: 30, alinear: 'center' }, { titulo: 'Asuetos/Feriados', ancho: 92 }, { titulo: 'Firma del profesor', ancho: 120 },
         ];
@@ -201,23 +242,25 @@ export class DocumentosService {
         const filas: string[][] = [];
         for (let mes = 2; mes <= 12; mes++) {
           const ini = inicioDeMes(anio, mes), fin = finDeMes(anio, mes);
+          if (!g.periodos.some(p=>cruza(p,ini,fin))) continue;
           const c = cal.get(mes);
-          const asis = g.asistencias.filter((x) => x.fecha >= ini && x.fecha <= fin);
+          const obligaciones=franjas.filter(x=>x.designacionId===g.id && new Date(x.fecha)>=ini && new Date(x.fecha)<=fin);
+          const asis=obligaciones.flatMap(x=>x.registro&&x.aplica&&x.clasificacion!=='LICENCIA'?[x.registro]:[]);
           const lic = g.solicitudes.filter(({ solicitud: s }) => s.fechaDesde <= fin && s.fechaHasta >= ini);
           const inas = asis.filter((x) => x.estado === 'AUSENTE');
-          const cuenta = (estado: string, j: boolean) => asis.filter((x) => x.estado === estado && x.justificada === j).length;
+          const cuenta = (estado: string, j: boolean) => asis.filter((x) => (estado==='TARDANZA'?x.tardanza>0:x.retiro>0) && x.justificada === j).length;
           const paros = asis.filter((x) => x.estado === 'PARO').length;
           const cl = c?.diasClase ?? 0;
-          const asistencia = c ? Math.max(0, cl - inas.length - paros - asis.filter((x) => x.estado === 'LICENCIA').length) : 0;
+          const asistencia = totales(obligaciones).presentes;
           tot.cl += cl; tot.oc += c?.diasOtrasObligaciones ?? 0; tot.asis += asistencia; tot.paros += paros;
           filas.push([
-            MESES[mes - 1], c ? String(cl) : '', c ? String(c.diasOtrasObligaciones) : '', c ? String(asistencia) : '',
+            MESES[mes - 1], c ? String(cl) : '', c ? String(c.diasOtrasObligaciones) : '', String(asistencia),
             inas.map((x) => `${dm(x.fecha)}${x.justificada ? ' (J)' : ''}`).join(', '),
             `${cuenta('TARDANZA', true)}/${cuenta('TARDANZA', false)}`, `${cuenta('RETIRO', true)}/${cuenta('RETIRO', false)}`,
             lic.map(({ solicitud: s }) => rangoCorto(max(s.fechaDesde, ini), min(s.fechaHasta, fin))).join(', '),
             lic.map(({ solicitud: s }) => s.instrumentos.map((x) => x.numero).join(' ')).filter(Boolean).join(', '),
             [...new Set(lic.map((l) => formatoArticulo(l.variante?.encuadreLegal)).filter(Boolean))].join(', '),
-            paros ? String(paros) : '', feriados.filter((f) => f.fecha >= ini && f.fecha <= fin).map((f) => dm(f.fecha)).join(', '), '',
+            paros ? String(paros) : '', [...excluidos(feriados,ini,fin,g.sedeId)].map(x=>dm(new Date(x))).join(', '), '',
           ]);
         }
         filas.push(['Totales', String(tot.cl), String(tot.oc), String(tot.asis), '', '', '', '', '', '', String(tot.paros || ''), '', '']);
@@ -231,33 +274,58 @@ export class DocumentosService {
 
   // ─────────── Constancia de servicios prestados ───────────
 
+  async compararConstancias(a:Actor,docenteId:string,fecha:string,pagina:number) {
+    await this.docenteVisible(a,docenteId);
+    if(!Number.isSafeInteger(pagina)||pagina<1||pagina>100000) throw new BadRequestException('Página inválida');
+    const corte=fechaCivil(fecha);
+    const [actuales,documentos]=await this.prisma.$transaction([
+      this.prisma.periodoDesignacion.findMany({where:{designacion:{docenteId},alta:{lte:corte}},
+        select:{id:true,revision:true}}),
+      this.prisma.constanciaEmitida.findMany({where:{docenteId,corte},orderBy:[{emitida:'desc'},{id:'asc'}],
+        select:{id:true,emitida:true,datos:true},take:20,skip:(pagina-1)*20}),
+    ],{isolationLevel:'RepeatableRead'});
+    const vigencia=new Map(actuales.map(p=>[p.id,p.revision]));
+    return documentos.map(({id,emitida,datos})=>{
+      const fuentes=(datos as {fuentes?:{id:string;revision:number}[]}|null)?.fuentes;
+      if(!Array.isArray(fuentes))return {id,emitida,comparable:false};
+      const originales=new Set(fuentes.map(p=>p.id));
+      return {id,emitida,comparable:true,
+        modificados:fuentes.filter(p=>vigencia.has(p.id)&&vigencia.get(p.id)!==p.revision).length,
+        fueraDeCorte:fuentes.filter(p=>!vigencia.has(p.id)).length,
+        nuevos:actuales.filter(p=>!originales.has(p.id)).length};
+    });
+  }
+
   async constancia(a: Actor, docenteId: string, dto: ConstanciaServiciosDto) {
     const docente = await this.docenteVisible(a, docenteId);
-    const fecha = dto.fecha ? parseFecha(dto.fecha) : hoy();
-    const [inst, designaciones] = await Promise.all([
-      this.institucion(a),
-      this.prisma.designacion.findMany({
-        where: { docenteId }, include: { cargo: true, espacio: { include: { carrera: true } }, periodos: { orderBy: { alta: 'asc' } } }, orderBy: { fechaDesde: 'asc' },
-      }),
-    ]);
-    if (!designaciones.length) throw new NotFoundException('El docente no tiene designaciones registradas');
-    const siguiente = fecha.getUTCFullYear() + 1;
-    const filas: string[][] = [];
-    for (const g of designaciones) {
-      const cargo = g.cargo.tipo === 'CARGO' ? g.cargo.nombre
-        : `${String(g.horasCatedra ?? '').padStart(2, '0')}hs. ${g.espacio?.nombre ?? g.cargo.nombre}.${g.espacio?.anioCarrera ? ` ${g.espacio.anioCarrera}° año.` : ''}${g.espacio?.carrera ? ` ${g.espacio.carrera.nombre}` : ''}`;
-      const periodos = g.periodos.length ? g.periodos : [{ alta: g.fechaDesde, baja: g.fechaHasta, dispAlta: g.instrumentoNumero ?? g.resolucion, dispBaja: null, hastaPrimeraObligacion: false }];
-      periodos.forEach((p, i) => filas.push([
-        i === 0 ? cargo : '', i === 0 ? REVISTA_LARGA[g.situacionRevista] : '', p.dispAlta ?? '', p.dispBaja ?? '', dmy(p.alta),
-        p.baja ? dmy(p.baja) : p.hastaPrimeraObligacion ? `Primera obligación del período lectivo ${siguiente}` : 'Continúa',
-      ]));
-    }
+    const fecha = dto.fecha ? fechaCivil(dto.fecha) : hoy();
+    const corte = dto.corte ? fechaCivil(dto.corte) : fecha;
+    const inst=await this.institucion(a);
+    const periodos=await this.prisma.periodoDesignacion.findMany({
+      where:{designacion:{docenteId,docente:{institucionId:a.institucionId}},alta:{lte:corte}},
+      orderBy:[{alta:'asc'},{id:'asc'}],
+    });
+    if (!periodos.length) throw new NotFoundException('Sin períodos a la fecha de corte');
+    const siguiente = corte.getUTCFullYear() + 1;
+    if(!dto.vistaPrevia && periodos.some(p=>segmentar(p.alta,p.alta,[p])[0].pendiente))
+      throw new ConflictException('Consulte la vista previa. Hay períodos sin acreditar');
+    const filas = periodos.map(p=>{
+      const ctx=(p.contexto??{}) as Record<string,string|null>;
+      const conocido=!!ctx.cargo && ctx.fuente!=='legacy';
+      const cargo=!conocido?'Cargo y horas pendientes de acreditar':ctx.tipo==='CARGO'?ctx.cargo!:
+        [p.horas+' hs.',ctx.materia??ctx.cargo,ctx.carrera].filter(Boolean).join(' · ');
+      const baja=p.baja && p.baja<=corte?p.baja:null;
+      return [cargo,conocido && p.revista?REVISTA_LARGA[p.revista]:'Sin acreditar',p.dispAlta??'',baja?p.dispBaja??'':'',dmy(p.alta),
+        baja?dmy(baja):p.hastaPrimeraObligacion?`Primera obligación del período lectivo ${siguiente}`:'Continúa'];
+    });
     const organo = /rector/i.test(inst.tituloAutoridad) ? 'La Rectoría' : 'La Dirección';
-    const suplente = designaciones.some((g) => g.situacionRevista === 'SUPLENTE');
+    const suplente = filas.some(f=>f[1]===REVISTA_LARGA.SUPLENTE);
+    const id=randomUUID();
     const buffer = await generarPdf({ titulo: `Constancia de servicios ${docente.apellido}`, margin: 56 }, (doc) => {
       doc.font('Helvetica-Bold').fontSize(13).text(inst.nombre, { align: 'center' });
       if (inst.localidad) doc.font('Helvetica').fontSize(9).text(`${inst.localidad}${inst.cue ? ` · CUE ${inst.cue}` : ''}`, { align: 'center' });
       doc.moveDown(1).font('Helvetica-Bold').fontSize(12).text('CONSTANCIA DE SERVICIOS PRESTADOS', { align: 'center' });
+      doc.font('Helvetica').fontSize(8).text(`Corte ${dmy(corte)} · ${dto.vistaPrevia?'Consulta recalculada · sin emisión':id}`);
       doc.moveDown(1).font('Helvetica').fontSize(10.5).text(
         `${organo} del ${inst.nombre} certifica que ${docente.apellido.toUpperCase()}, ${docente.nombre}, D.N.I. N° ${dniConPuntos(docente.dni)}, ` +
         'se ha desempeñado en este establecimiento en los siguientes períodos:', { align: 'justify' });
@@ -272,6 +340,19 @@ export class DocumentosService {
         `Se extiende la presente constancia a pedido del interesado en ${inst.localidad ?? '__________'}, ${fecha.getUTCDate() === 1 ? 'al primer día' : `a los ${enLetras(fecha.getUTCDate())} días`} del mes de ` +
         `${MESES[fecha.getUTCMonth()]} de ${enLetras(fecha.getUTCFullYear())}, a efectos de ser presentada ante las autoridades que lo requieran.`, { align: 'justify' });
       doc.moveDown(4).text('_______________________________', { align: 'right' }).text(`${inst.nombreAutoridad ? `${inst.nombreAutoridad}\n` : ''}${inst.tituloAutoridad}`, { align: 'right' });
+    });
+    if (!dto.vistaPrevia) await this.prisma.$transaction(async tx=>{
+      await bloquearDocente(tx,a,docenteId);
+      const actuales=await tx.periodoDesignacion.findMany({where:{designacion:{docenteId},alta:{lte:corte}},
+        orderBy:[{alta:'asc'},{id:'asc'}],select:{id:true,revision:true}});
+      if(actuales.length!==periodos.length || actuales.some((p,i)=>p.id!==periodos[i].id||p.revision!==periodos[i].revision))
+        throw new ConflictException('La historia cambió durante la emisión. Revise nuevamente');
+      await tx.constanciaEmitida.create({data:{
+      id,docenteId,emisorId:a.usuarioId,corte,plantilla:'servicios-v1',
+      datos:{filas,fuentes:periodos.map(p=>({id:p.id,revision:p.revision})),fecha:fecha.toISOString(),agente:{apellido:docente.apellido,nombre:docente.nombre,dni:docente.dni},
+        institucion:{nombre:inst.nombre,localidad:inst.localidad,cue:inst.cue,titulo:inst.tituloAutoridad,autoridad:inst.nombreAutoridad}},
+      sha256:createHash('sha256').update(buffer).digest('hex'),
+      }});
     });
     return { nombre: `constancia-servicios-${docente.dni}.pdf`, buffer };
   }
@@ -399,4 +480,32 @@ function dibujarIL(doc: PDFKit.PDFDocument, inf: InformeIL) {
       .text(`Firma y sello · ${inf.institucion.tituloAutoridad}`, x0 + ancho - 220, doc.y, { width: 220, align: 'center' });
     doc.x = x0;
   }
+}
+
+const revisiones={where:{estado:{in:['PENDIENTE','EN_REVISION']}},select:{id:true},take:1};
+function enVentana(desde:Date,hasta:Date) {
+  return {OR:[
+    {periodos:{some:vigentesEnIntervalo(desde,hasta)}},
+    {asistencias:{some:{fecha:{gte:desde,lte:hasta}}}},
+    {solicitudes:{some:{solicitud:{estado:{in:OTORGADAS},fechaDesde:{lte:hasta},fechaHasta:{gte:desde}}}}},
+  ]};
+}
+
+// Un alta a mitad de mes es válida. Un día de licencia sin vigencia requiere revisión.
+function problemaPlanilla(g:{docenteId:string;periodos:Fuente[];asistencias:{fecha:Date}[];
+  solicitudes:{solicitud:{institucionId:string;docenteId:string;fechaDesde:Date;fechaHasta:Date;incidencias:{id:string}[]}}[]},
+  desde:Date,hasta:Date,institucionId:string) {
+  const tramos=segmentar(desde,hasta,g.periodos);
+  const efectivos=tramos.filter(t=>t.pendiente!=='SIN_COBERTURA');
+  if(ambiguo(efectivos)||new Set(efectivos.map(t=>t.instrumento)).size>1||
+    tramos.slice(1,-1).some(t=>t.pendiente))
+    return 'Hay cambios o huecos en el historial. Consulte los tramos para revisión';
+  if(g.asistencias.some(x=>!g.periodos.some(p=>cruza(p,x.fecha,x.fecha))))
+    return 'Asistencia sin vigencia acreditada';
+  for(const {solicitud:s} of g.solicitudes){
+    if(s.institucionId!==institucionId||s.docenteId!==g.docenteId||s.incidencias.length||
+      ambiguo(segmentar(max(desde,s.fechaDesde),min(hasta,s.fechaHasta),g.periodos)))
+      return 'La licencia tiene cobertura laboral pendiente';
+  }
+  return null;
 }

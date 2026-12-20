@@ -1,3 +1,5 @@
+import { proyectarObligaciones } from '../asistencias/obligaciones';
+import { eventos, excluidos } from '../asistencias/calendario';
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -41,19 +43,22 @@ export class ActasService {
   /** Genera las actas de las inasistencias sin justificar cuyo plazo venció (una por docente). */
   async generar(institucionId: string, fecha = hoy(), plazoDias = PLAZO_JUSTIFICATIVO, usuarioId: string | null = null) {
     const desde = new Date(fecha.getTime() - 60 * 86_400_000);
-    const [ausencias, yaEnActa, feriados] = await Promise.all([
-      this.prisma.asistencia.findMany({ where: { institucionId, estado: 'AUSENTE', justificada: false, fecha: { gte: desde, lt: fecha } }, orderBy: { fecha: 'asc' } }),
+    const [filas, yaEnActa, feriados] = await Promise.all([
+      proyectarObligaciones(this.prisma,institucionId,desde,fecha),
       this.prisma.actaInasistencia.findMany({ where: { institucionId, generadaEn: { gte: desde } }, select: { asistenciaIds: true } }),
-      this.prisma.feriado.findMany({ where: { institucionId, fecha: { gte: desde } } }),
+      eventos(this.prisma,institucionId,desde,fecha),
     ]);
     const enActa = new Set(yaEnActa.flatMap((x) => x.asistenciaIds));
-    const noLaborables = new Set(feriados.map((f) => f.fecha.toISOString().slice(0, 10)));
-    const vencidas = ausencias.filter((x) => !enActa.has(x.id) && vencimientoJustificativo(x.fecha, plazoDias, noLaborables) < fecha);
+    const vencidas=filas.flatMap(x=>{
+      const r=x.registro;
+      if(!r||x.conflictos.length||x.clasificacion!=='AUSENTE'||r.justificada||enActa.has(r.id))return [];
+      return vencimientoJustificativo(r.fecha,plazoDias,excluidos(feriados,r.fecha,fecha,x.sedeId))<fecha?[r]:[];
+    });
     // Una solicitud en trámite u otorgada que cubre el día justifica (o está por justificar) la ausencia.
     const cubiertas = new Set<string>();
     for (const x of vencidas) {
       const s = await this.prisma.solicitudLicencia.count({
-        where: { docenteId: x.docenteId, estado: { notIn: ['BORRADOR', 'ANULADA', 'RECHAZADA'] }, fechaDesde: { lte: x.fecha }, fechaHasta: { gte: x.fecha } },
+        where: { institucionId,docenteId: x.docenteId,designaciones:{some:{designacionId:x.designacionId}}, estado: { notIn: ['BORRADOR', 'ANULADA', 'RECHAZADA'] }, fechaDesde: { lte: x.fecha }, fechaHasta: { gte: x.fecha } },
       });
       if (s) cubiertas.add(x.id);
     }
