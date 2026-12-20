@@ -91,12 +91,16 @@ for (const item of [ana,corr.data.items.find(i=>i.id===juan.id),lauraItem]) {
     ok(respuesta.status===200,'confirma solo la fecha de la fila revisada',respuesta.data);
   }
 }
-const aplicado = await req(secretaria, 'POST', `/secretaria/importaciones/${lote.data.id}/aplicar`);
+const plan = await req(secretaria, 'GET', `/secretaria/importaciones/${lote.data.id}/plan`);
+ok(plan.status === 200 && /^[a-f0-9]{64}$/.test(plan.data.huella) && plan.data.totales.errores === 0, 'vista previa con huella del plan', plan.data);
+ok((await req(secretaria, 'POST', `/secretaria/importaciones/${lote.data.id}/aplicar`)).status === 400, 'aplicar exige clave y huella del plan');
+const aplicado = await req(secretaria, 'POST', `/secretaria/importaciones/${lote.data.id}/aplicar`, { clave: 'e2e-secretaria-' + Date.now(), planHuella: plan.data.huella });
 ok(aplicado.status === 200 && aplicado.data.aplicados >= 2 && !aplicado.data.errores.length, 'aplica lo que no tiene conflictos', aplicado.data);
 const buscados = await req(secretaria, 'GET', '/docentes?buscar=PRUEBA');
 const docAna = (buscados.data.items ?? buscados.data.datos ?? buscados.data.data ?? []).find?.((d) => d.dni === '40111222');
 ok(!!docAna, 'la docente importada existe con su DNI', buscados.data);
-const reimport = await req(secretaria, 'POST', `/secretaria/importaciones/${lote.data.id}/aplicar`);
+const repetida = await req(secretaria, 'POST', `/secretaria/importaciones/${lote.data.id}/aplicar`, { clave: 'otra-clave-' + Date.now(), planHuella: plan.data.huella });
+const reimport = repetida;
 ok(reimport.status === 409 || reimport.data?.aplicados === 0, 'reaplicar el lote no duplica', reimport.data);
 ok((await req(laura, 'GET', '/secretaria/importaciones')).status === 403, 'un docente no ve las importaciones');
 

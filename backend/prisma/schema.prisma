@@ -197,6 +197,12 @@ enum EstadoLoteImportacion {
   ANALIZADO
   APLICADO
   DESCARTADO
+  /// SPEC-005: aplicación parcial autorizada en curso (las atómicas nunca se observan en este estado).
+  APLICANDO
+  /// SPEC-005: aplicación parcial autorizada con filas pendientes o fallidas.
+  PARCIAL
+  /// SPEC-005: todas sus aplicaciones fueron compensadas.
+  COMPENSADO
 }
 
 /// Resultado del análisis de una fila importada. Los conflictos nunca se corrigen solos: van a revisión manual.
@@ -206,6 +212,8 @@ enum EstadoItemImportacion {
   CONFLICTO
   APLICADO
   DESCARTADO
+  /// SPEC-005: los cambios que produjo fueron compensados.
+  COMPENSADO
 }
 
 enum TipoNotificacion {
@@ -283,6 +291,10 @@ model Institucion {
   instrumentos    InstrumentoLegal[]
   secuenciasDoc   SecuenciaDocumento[]
 
+  articulosIL             ArticuloIL[]
+  documentosEmitidos      DocumentoEmitido[]
+  aplicacionesImportacion ImportacionAplicacion[]
+
   @@map("instituciones")
 }
 
@@ -316,6 +328,10 @@ model Usuario {
   roles          UsuarioRol[]
   sesiones       Sesion[]
   notificaciones Notificacion[]
+
+  articulosIL        ArticuloIL[]
+  documentosEmitidos DocumentoEmitido[] @relation("DocumentoEmisor")
+  documentosAnulados DocumentoEmitido[] @relation("DocumentoAnulado")
 
   @@index([institucionId])
   @@map("usuarios")
@@ -430,6 +446,8 @@ model Docente {
   saldos                SaldoLicencia[]
   novedades             Novedad[]
 
+  documentosEmitidos DocumentoEmitido[]
+
   @@unique([institucionId, legajo])
   @@unique([institucionId, dni])
   @@index([institucionId, apellido])
@@ -487,6 +505,8 @@ model Cargo {
   tipo          TipoCargo
   /// Código de cargo de la Res. 872/02 (3 dígitos): 166 horas cátedra, 165 Bedel, 155 Secretaria…
   codigoOficial String?   @map("codigo_oficial")
+  /// SPEC-004: DOCENTE exige código oficial en el IL; NO_DOCENTE (administrativo/servicios) lo omite. Null = sin acreditar.
+  escalafon     String?
   activo        Boolean   @default(true)
 
   institucion   Institucion   @relation(fields: [institucionId], references: [id])
@@ -1063,6 +1083,8 @@ model Archivo {
   documentoLicencia DocumentoLicencia?
   instrumento       InstrumentoLegal?
 
+  documentoEmitido DocumentoEmitido?
+
   @@map("archivos")
 }
 
@@ -1361,9 +1383,19 @@ model ImportacionLote {
   creadoPorId   String                @map("creado_por_id")
   createdAt     DateTime              @default(now()) @map("created_at")
   aplicadoEn    DateTime?             @map("aplicado_en")
+  /// SPEC-005: versión del mapeo con que se analizó (null = lote anterior a SPEC-005).
+  mapeoId       String?               @map("mapeo_id")
+  /// SPEC-005: lote anterior a SPEC-005, sin trazabilidad de cambios (no se le asigna procedencia ficticia).
+  legado        Boolean               @default(false)
+  /// SPEC-005: período de la fuente detectado en el encabezado (aaaa-mm), si se pudo leer.
+  periodoFuente String?               @map("periodo_fuente")
+  tamanio       Int?
+  version       Int                   @default(1)
 
-  institucion Institucion       @relation(fields: [institucionId], references: [id])
-  items       ImportacionItem[]
+  institucion  Institucion             @relation(fields: [institucionId], references: [id])
+  mapeo        MapeoImportacion?       @relation(fields: [mapeoId], references: [id], onDelete: Restrict)
+  items        ImportacionItem[]
+  aplicaciones ImportacionAplicacion[]
 
   @@index([institucionId, createdAt])
   @@map("importaciones_lotes")
@@ -1384,10 +1416,14 @@ model ImportacionItem {
   problemas   String[]
   /// Entidad creada o actualizada al aplicar (docente o designación).
   entidadId   String?               @map("entidad_id")
+  /// SPEC-005: clave estable del registro fuente (tipo, hoja, fila y contenido normalizado).
+  claveFuente String?               @map("clave_fuente")
 
-  lote ImportacionLote @relation(fields: [loteId], references: [id], onDelete: Cascade)
+  lote    ImportacionLote     @relation(fields: [loteId], references: [id], onDelete: Cascade)
+  cambios ImportacionCambio[]
 
   @@index([loteId, estado])
+  @@index([claveFuente])
   @@map("importaciones_items")
 }
 
@@ -1561,6 +1597,8 @@ model CierreMensual {
   eventos       CierreEvento[]
   revisiones    CierreRevision[]
 
+  documentos DocumentoEmitido[]
+
   @@unique([institucionId, anio, mes])
 }
 
@@ -1619,4 +1657,145 @@ model MovimientoSaldoLicencia {
   @@unique([institucionId, clave])
   @@index([docenteId, motivoId])
   @@index([solicitudId])
+}
+
+/// SPEC-004 · Catálogo IL independiente: artículo acreditado por código y planilla, con vigencia y fuente normativa.
+/// Es la referencia contra la que se valida el artículo registrado en el nomenclador (nunca el mismo valor en ambos lados).
+model ArticuloIL {
+  id              String      @id @default(uuid())
+  institucionId   String
+  institucion     Institucion @relation(fields: [institucionId], references: [id], onDelete: Restrict)
+  planilla        String
+  codigo          String
+  articulo        String
+  vigenciaDesde   DateTime    @db.Date
+  vigenciaHasta   DateTime?   @db.Date
+  fuente          String
+  acreditadoPorId String
+  acreditadoPor   Usuario     @relation(fields: [acreditadoPorId], references: [id], onDelete: Restrict)
+  creado          DateTime    @default(now())
+
+  @@unique([institucionId, planilla, codigo, vigenciaDesde])
+}
+
+/// SPEC-004 · Emisión oficial versionada: snapshot inmutable, folio, estado del archivo y rectificación encadenada.
+model DocumentoEmitido {
+  id              String            @id @default(uuid())
+  institucionId   String
+  institucion     Institucion       @relation(fields: [institucionId], references: [id], onDelete: Restrict)
+  tipo            String
+  anio            Int
+  mes             Int?
+  docenteId       String?
+  docente         Docente?          @relation(fields: [docenteId], references: [id], onDelete: Restrict)
+  corte           DateTime?         @db.Date
+  folio           Int
+  cierreId        String?
+  cierre          CierreMensual?    @relation(fields: [cierreId], references: [id], onDelete: Restrict)
+  cierreRevision  Int?
+  plantilla       String
+  snapshot        Json
+  huella          String
+  formato         String            @default("pdf")
+  estado          String            @default("PENDIENTE")
+  archivoId       String?           @unique
+  archivo         Archivo?          @relation(fields: [archivoId], references: [id], onDelete: Restrict)
+  error           String?
+  clave           String
+  pedido          String
+  emisorId        String
+  emisor          Usuario           @relation("DocumentoEmisor", fields: [emisorId], references: [id], onDelete: Restrict)
+  emitido         DateTime          @default(now())
+  rectificaId     String?           @unique
+  rectifica       DocumentoEmitido? @relation("Rectificacion", fields: [rectificaId], references: [id], onDelete: Restrict)
+  rectificacion   DocumentoEmitido? @relation("Rectificacion")
+  motivo          String?
+  anuladoPorId    String?
+  anuladoPor      Usuario?          @relation("DocumentoAnulado", fields: [anuladoPorId], references: [id], onDelete: Restrict)
+  anuladoEn       DateTime?
+  motivoAnulacion String?
+  version         Int               @default(1)
+  accesos         AccesoDocumento[]
+
+  @@unique([institucionId, clave])
+  @@unique([institucionId, tipo, anio, folio])
+  @@index([institucionId, tipo, anio, mes])
+  @@index([docenteId, corte])
+}
+
+/// SPEC-004 · Registro de descargas con verificación de hash. Solo inserción.
+model AccesoDocumento {
+  id          String           @id @default(uuid())
+  documentoId String
+  documento   DocumentoEmitido @relation(fields: [documentoId], references: [id], onDelete: Restrict)
+  actorId     String
+  accion      String
+  verificado  Boolean
+  fecha       DateTime         @default(now())
+
+  @@index([documentoId])
+}
+
+/// SPEC-005 · Mapeo versionado por tipo de fuente: encabezados reconocidos, alias, unidades, política de fechas,
+/// fórmulas y campos obligatorios. Lo usa el lector correspondiente; es inmutable (una versión nueva es otra fila).
+model MapeoImportacion {
+  id         String            @id @default(uuid())
+  tipo       TipoImportacion
+  version    Int
+  nombre     String
+  definicion Json
+  huella     String
+  creado     DateTime          @default(now())
+  lotes      ImportacionLote[]
+
+  @@unique([tipo, version])
+}
+
+/// SPEC-005 · Una aplicación (o compensación) de un lote: plan aprobado, clave idempotente, modo y resultado.
+model ImportacionAplicacion {
+  id            String                 @id @default(uuid())
+  institucionId String
+  institucion   Institucion            @relation(fields: [institucionId], references: [id], onDelete: Restrict)
+  loteId        String
+  lote          ImportacionLote        @relation(fields: [loteId], references: [id], onDelete: Restrict)
+  /// APLICACION o COMPENSACION.
+  tipo          String
+  /// ATOMICO (predeterminado) o PARCIAL (autorizado explícitamente).
+  modo          String
+  clave         String
+  planHuella    String
+  estado        String
+  resultado     Json?
+  motivo        String?
+  autorizacion  String?
+  actorId       String
+  inicio        DateTime               @default(now())
+  fin           DateTime?
+  compensaId    String?                @unique
+  compensa      ImportacionAplicacion? @relation("Compensacion", fields: [compensaId], references: [id], onDelete: Restrict)
+  compensacion  ImportacionAplicacion? @relation("Compensacion")
+  cambios       ImportacionCambio[]
+
+  @@unique([institucionId, clave])
+  @@index([loteId])
+}
+
+/// SPEC-005 · Recibo por entidad: qué registro fuente creó (o compensó) qué entidad, con su versión y valores.
+model ImportacionCambio {
+  id           String                @id @default(uuid())
+  aplicacionId String
+  aplicacion   ImportacionAplicacion @relation(fields: [aplicacionId], references: [id], onDelete: Restrict)
+  itemId       String?
+  item         ImportacionItem?      @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  entidad      String
+  entidadId    String?
+  /// CREATE, SKIP, CONFLICT (fila fallida en modo parcial) o DELETE (compensación).
+  operacion    String
+  revision     Int?
+  valores      Json?
+  mensaje      String?
+  fecha        DateTime              @default(now())
+
+  @@index([aplicacionId])
+  @@index([entidad, entidadId])
 }

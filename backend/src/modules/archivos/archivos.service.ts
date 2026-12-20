@@ -20,7 +20,7 @@ const FIRMAS: { mime: string; ext: string; firma: number[] }[] = [
   { mime: 'image/jpeg', ext: 'jpg', firma: [0xff, 0xd8, 0xff] },
 ];
 
-export interface ArchivoSubido { originalname: string; buffer: Buffer; size: number }
+export interface ArchivoSubido { originalname: string; buffer: Buffer; size: number; mimetype?: string }
 
 /** Archivo validado y listo para registrar; todavía no se escribió en disco. */
 export interface ArchivoPreparado {
@@ -138,9 +138,12 @@ export class ArchivosService {
         documentoLicencia: { select: { solicitud: { select: { docenteId: true } } } },
         documentoPersonal: { select: { docenteId: true } },
         instrumento: { select: { solicitud: { select: { docenteId: true } } } },
+        documentoEmitido: { select: { id: true } },
       },
     });
     if (!archivo) throw new NotFoundException('Archivo no encontrado');
+    // SPEC-004: los documentos emitidos se descargan solo por su ruta, con permisos propios y registro de acceso.
+    if (archivo.documentoEmitido) throw new ForbiddenException('Descargue el documento desde Documentos oficiales');
     // Dictámenes y resoluciones también son del titular de la solicitud.
     const titular = archivo.documentoLicencia?.solicitud.docenteId ?? archivo.documentoPersonal?.docenteId ?? archivo.instrumento?.solicitud?.docenteId ?? null;
     const esTitular = !!titular && titular === actor.docenteId;
@@ -154,6 +157,31 @@ export class ArchivosService {
       await this.auditoria.registrar(actor, 'ACCESO_DOCUMENTO_CONFIDENCIAL', 'archivo', archivo.id);
     }
     return { archivo, contenido: await this.leerContenido(archivo) };
+  }
+
+  /**
+   * SPEC-004 · Guarda un documento generado por el sistema en el almacenamiento privado (cifrado si hay clave).
+   * Escribe primero el archivo y recién después crea el registro; si algo falla, no queda registro apuntando a nada.
+   */
+  async guardarGenerado(institucionId: string, usuarioId: string, buffer: Buffer, nombre: string, tx: Prisma.TransactionClient) {
+    const relativa = join(institucionId, 'emitidos', `${new Date().getFullYear()}`, `${randomUUID()}.pdf`);
+    const absoluta = join(this.dir, relativa);
+    await mkdir(join(absoluta, '..'), { recursive: true });
+    await writeFile(absoluta, this.clave ? cifrar(buffer, this.clave) : buffer, { mode: 0o600, flag: 'wx' });
+    try {
+      return await tx.archivo.create({ data: {
+        institucionId, nombreOriginal: nombre.replace(/[^\w.\- ()]/g, '_').slice(0, 200), mimeType: 'application/pdf', tamanio: buffer.length,
+        ruta: relativa, sha256: createHash('sha256').update(buffer).digest('hex'), confidencial: true, subidoPorId: usuarioId,
+      } });
+    } catch (e) {
+      await unlink(absoluta).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  /** SPEC-004 · Bytes originales de un archivo, verificados contra su hash (lanza si no coinciden). */
+  contenidoVerificado(archivo: { id: string; ruta: string; sha256: string }) {
+    return this.leerContenido(archivo);
   }
 
   /** Lee el archivo de disco, lo descifra si corresponde y verifica que coincida con el hash registrado. */

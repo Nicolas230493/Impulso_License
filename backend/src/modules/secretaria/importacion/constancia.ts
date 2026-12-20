@@ -12,6 +12,23 @@ import { sinTildes } from './planilla-mensual';
 
 export interface DocxLeido { parrafos: string[]; tablas: string[][][] }
 
+/** SPEC-005 · Mapeo versionado de la constancia de servicios prestados (.docx). Cambiar una regla exige versión nueva. */
+export const MAPEO_CONSTANCIA = {
+  tipo: 'CONSTANCIA_SERVICIOS' as const,
+  version: 1,
+  nombre: 'Constancia de servicios prestados (.docx)',
+  definicion: {
+    identidad: '"Certifica que … D.N.I. N° …": DNI normalizado sin cambiar dígitos; nombre tal como figura',
+    tabla: 'Primera tabla con columnas cargo y alta/baja/desde',
+    cargo: '"N hs" horas cátedra · "N° año" · materia · carrera (alias revisables contra Estructura, nunca se crean por conjetura)',
+    fechas: 'dd/mm/aa o dd/mm/aaaa; concatenadas sin separador → se separan solo si la partición es única; si no, conflicto',
+    continuidad: '"continúa", "a la fecha", "actualidad", "primera obligación" → baja abierta',
+    revista: 'T/I/S según catálogo; sin valor por defecto',
+    formatos: { docx: 'texto y tablas, sin ejecutar contenido', doc: 'no soportado (Word 97-2003): guardar como .docx', pdf: 'no soportado (sin OCR)' },
+    tipoConstancia: 'INSSSEP → suplente; "traslado transitorio" → traslado; resto normal',
+  },
+};
+
 const ENTIDADES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const decodificar = (s: string) =>
   s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) =>

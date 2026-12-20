@@ -1,6 +1,7 @@
 import Conciliacion from './Conciliacion';
 import Cierres from './Cierres';
 import { TramosMensuales } from './Tramos';
+import { DocumentosOficiales } from './DocumentosOficiales';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -87,8 +88,6 @@ function TableroTramites() {
 
 // ───────── Documentos ─────────
 
-interface FilaIL { solicitudId: string; dni: string; sexo: string; apellidoNombre: string; codigoCargo: string; descripcionCargo: string; revista: string; codigoLicencia: string; articulo: string; instrumento: string; desde: string; hasta: string; establecimientoHasta: string }
-interface InformeIL { titulo: string; filas: FilaIL[]; observadas: { solicitudId: string; docente: string; problemas: string[] }[] }
 
 function Documentos() {
   const hoy = new Date();
@@ -98,7 +97,6 @@ function Documentos() {
   const [error, setError] = useState<string[]>();
   const [bajando, setBajando] = useState<string>();
   const params = { anio, mes };
-  const il = useQuery({ queryKey: ['secretaria', 'il', planilla, params], queryFn: async () => (await api.get<InformeIL>(`/secretaria/documentos/il/${planilla}`, { params })).data });
   const bajar = async (clave: string, url: string, nombre: string) => {
     setBajando(clave); setError(undefined);
     try { await descargar(`${url}?${new URLSearchParams(params)}`, nombre); } catch (e) { setError(mensajesError(e)); } finally { setBajando(undefined); }
@@ -115,34 +113,13 @@ function Documentos() {
               <option value="il1">IL-01 · Enfermedad</option><option value="il2">IL-02 · Licencias, permisos, inasistencias y sanciones</option>
             </Select>
           )}</Campo>
-          <Boton variante="secundario" cargando={bajando === 'il'} onClick={() => bajar('il', `/secretaria/documentos/il/${planilla}/pdf`, `${planilla.toUpperCase()}-${anio}-${mm}.pdf`)}><FileText className="h-4 w-4" /> PDF del {planilla === 'il1' ? 'IL-01' : 'IL-02'}</Boton>
+          <Boton variante="secundario" cargando={bajando === 'il'} onClick={() => bajar('il', `/secretaria/documentos/il/${planilla}/pdf`, `${planilla.toUpperCase()}-${anio}-${mm}-BORRADOR.pdf`)}><FileText className="h-4 w-4" /> Borrador del {planilla === 'il1' ? 'IL-01' : 'IL-02'} (PDF)</Boton>
           <Boton variante="secundario" cargando={bajando === 'pm'} onClick={() => bajar('pm', '/secretaria/documentos/planilla-mensual', `planilla-mensual-${anio}-${mm}.xlsx`)}><FileSpreadsheet className="h-4 w-4" /> Planilla mensual (Excel)</Boton>
         </div>
         {error && <div className="mt-3"><Alerta mensajes={error} /></div>}
       </Tarjeta>
       <TramosMensuales key={anio+'-'+mes} anio={anio} mes={mes}/>
-      {il.isLoading ? <Cargando /> : il.error ? <Alerta mensajes={mensajesError(il.error)} /> : (
-        <>
-          {!!il.data!.observadas.length && (
-            <Alerta tipo="error">
-              <p className="font-medium">{il.data!.observadas.length} fila(s) no salen en el informe hasta corregirlas:</p>
-              <ul className="mt-1 list-disc pl-5 text-sm">
-                {il.data!.observadas.map((o, i) => <li key={i}><Link className="underline" to={`/solicitudes/${o.solicitudId}`}>{o.docente}</Link>: {o.problemas.join('; ')}</li>)}
-              </ul>
-            </Alerta>
-          )}
-          <Tarjeta sinPadding titulo={il.data!.titulo}>
-            <Tabla<FilaIL> clave={(f) => `${f.solicitudId}-${f.codigoCargo}-${f.descripcionCargo}`} filas={il.data!.filas} vacio="Sin novedades en el mes"
-              columnas={[
-                { titulo: 'DNI', celda: (f) => f.dni }, { titulo: 'Sexo', celda: (f) => f.sexo }, { titulo: 'Apellido y nombre', celda: (f) => f.apellidoNombre },
-                { titulo: 'Cargo', celda: (f) => `${f.codigoCargo} · ${f.descripcionCargo}` }, { titulo: 'Rev.', celda: (f) => f.revista },
-                { titulo: 'Código', celda: (f) => f.codigoLicencia }, { titulo: 'Art.', celda: (f) => f.articulo }, { titulo: 'Instrumento', celda: (f) => f.instrumento },
-                { titulo: 'Desde', celda: (f) => f.desde }, { titulo: 'Hasta', celda: (f) => f.hasta },
-                ...(planilla === 'il1' ? [{ titulo: 'Establ. hasta', celda: (f: FilaIL) => f.establecimientoHasta }] : []),
-              ]} />
-          </Tarjeta>
-        </>
-      )}
+      <DocumentosOficiales anio={anio} mes={mes} planilla={planilla} />
     </div>
   );
 }

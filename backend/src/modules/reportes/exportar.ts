@@ -12,6 +12,18 @@ export function nombreHoja(titulo: string): string {
   return limpio || 'Informe';
 }
 
+/**
+ * SPEC-004 · D15. Exportación segura y fiel: todo texto queda como celda de TEXTO (formato "@"), de modo que
+ * "=…", "+…", "-…", "@…" o un DNI con ceros nunca se evalúan ni se convierten en número o fecha, y el contenido
+ * se conserva sin alterar. Rechaza cualquier fórmula que haya llegado a la hoja.
+ */
+export function blindarHoja(ws: ExcelJS.Worksheet) {
+  ws.eachRow({ includeEmpty: false }, (row) => row.eachCell({ includeEmpty: false }, (c) => {
+    if (c.type === ExcelJS.ValueType.Formula) throw new Error('Fórmula no admitida en exportaciones');
+    if (typeof c.value === 'string') c.numFmt = '@';
+  }));
+}
+
 export async function aExcel(inf: Informe, institucion: string): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = NOMBRE_APP;
@@ -29,6 +41,7 @@ export async function aExcel(inf: Informe, institucion: string): Promise<Buffer>
   ws.addRow([]);
   ws.addRow([PIE_INFORMES]).font = { italic: true, size: 9, color: { argb: 'FF6B7280' } };
   ws.headerFooter.oddFooter = `&L${NOMBRE_APP}&R${PIE_INFORMES.replace(/&/g, '&&')}`;
+  blindarHoja(ws);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 

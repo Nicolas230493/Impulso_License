@@ -5,14 +5,14 @@ import { ambiguo, segmentar, Fuente } from '../../cargos/tramos';
 import { createHash, randomUUID } from 'crypto';
 import { bloquearDocente, cruza, fechaCivil, vigentesEnIntervalo } from '../../cargos/vigencia';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { EstadoSolicitud } from '@prisma/client';
+import { EstadoSolicitud, Prisma } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { Actor, tienePermiso } from '../../../common/actor';
 import { P } from '../../../common/permisos';
 import { diasCorridos, hoy, parseFecha } from '../../../common/fechas';
 import { accesoCompleto, ETIQUETA_TIPO_RESERVADO } from '../../../common/sensitive/sensitive-data.policy';
-import { NOMBRE_APP, PIE_INFORMES } from '../../reportes/exportar';
+import { blindarHoja, NOMBRE_APP, PIE_INFORMES } from '../../reportes/exportar';
 import { formatoArticulo, letraRevista, numeroRRHH, SIGLAS_LICENCIA } from '../normalizacion';
 import { construirIL, InformeIL, PlanillaIL } from './il';
 import { ColumnaTabla, dm, dmy, enLetras, fechaLarga, generarPdf, MESES, tabla } from './pdf';
@@ -63,17 +63,19 @@ export class DocumentosService {
 
   // ─────────── IL-01 / IL-02 ───────────
 
+  /** Vista previa con validación por fila y campo (SPEC-004 · DOC-002). No emite nada. */
   il(a: Actor, planilla: PlanillaIL, anio: number, mes: number) {
-    return construirIL(this.prisma, a, planilla, anio, mes);
+    return construirIL(this.prisma, a.institucionId, planilla, anio, mes);
   }
 
-  /** PDF con el diseño del modelo oficial: encabezado, folios numerados (15 filas por folio) y pie de firma en cada uno. */
+  /**
+   * BORRADOR del IL (sin folio oficial, marcado en cada hoja). Muestra solo las filas incluidas y declara cuántas
+   * candidatas quedaron excluidas; la emisión oficial con folio va por EmisionesService.
+   */
   async ilPdf(a: Actor, planilla: PlanillaIL, anio: number, mes: number) {
     const inf = await this.il(a, planilla, anio, mes);
-    if(inf.observadas.some(x=>x.problemas.some(p=>p.startsWith('Cobertura laboral'))))
-      throw new ConflictException('Hay filas sin cobertura histórica inequívoca');
-    const buffer = await generarPdf({ titulo: inf.titulo, layout: 'landscape', margin: 28 }, (doc) => dibujarIL(doc, inf));
-    return { nombre: `${planilla === 'IL1' ? 'IL-01' : 'IL-02'}-${anio}-${String(mes).padStart(2, '0')}.pdf`, buffer };
+    const buffer = await generarPdf({ titulo: inf.titulo, layout: 'landscape', margin: 28 }, (doc) => dibujarIL(doc, inf, { borrador: true }));
+    return { nombre: `${planilla === 'IL1' ? 'IL-01' : 'IL-02'}-${anio}-${String(mes).padStart(2, '0')}-BORRADOR.pdf`, buffer };
   }
 
   // ─────────── Planilla mensual de asistencia ───────────
@@ -135,6 +137,7 @@ export class DocumentosService {
     encabezado.forEach((f, i) => { const r = ws.addRow(f); if (i === 0) r.font = { bold: true, size: 13 }; });
     const COLS = ['Nombre y apellido', 'DNI', 'Cant. Cargo', 'Sit. Rev.', 'Disposición', 'Unidad Curricular', 'Año', 'Carrera', 'Franjas', 'Días licencias y permisos', 'Total días licencia', 'Inas. otras causas', 'Inas. justif.', 'Paro', 'Inasistencias', 'Observaciones'];
     const ANCHOS = [28, 11, 7, 6, 18, 28, 6, 8, 6, 30, 8, 18, 18, 6, 18, 20];
+    const resumenes = new Map<string, ReturnType<typeof totales>>();
     const listado = (titulo: string, filtro: (d: (typeof designaciones)[number]) => boolean) => {
       ws.addRow([]);
       ws.addRow([titulo]).font = { bold: true };
@@ -155,18 +158,22 @@ export class DocumentosService {
         }
         const propias=franjas.filter(x=>x.designacionId===d.id&&!x.reemplazoDocenteId);
         const resumen=totales(propias);
+        resumenes.set(d.id, resumen);
         const fechas = (pred: (x: (typeof d.asistencias)[number]) => boolean) => propias.filter(x=>x.clasificacion==='AUSENTE'&&x.registro&&pred(x.registro)).map(x=>dm(x.registro!.fecha)+' '+x.horario?.horaDesde);
         justif.push(...fechas((x) => x.estado === 'AUSENTE' && x.justificada));
         const paro=resumen.paros;
         const injust = fechas((x) => x.estado === 'AUSENTE' && !x.justificada);
         const esCargo = d.cargo.tipo === 'CARGO';
         const obligaciones = resumen.programadas;
-        totDias += obligaciones; totLic += diasLic;
+        const sinAcreditar = propias.some(x=>x.clasificacion==='SIN_ACREDITAR');
+        // Una designación con franjas sin acreditar no suma al total: se informa "Pendiente", nunca como ausencia.
+        if (!sinAcreditar) totDias += obligaciones;
+        totLic += diasLic;
         const r = ws.addRow([
-          `${d.docente.apellido}, ${d.docente.nombre}`, Number(d.docente.dni), esCargo ? 1 : d.atributos.horas ?? '', letraRevista(d.atributos.revista!),
+          `${d.docente.apellido}, ${d.docente.nombre}`, d.docente.dni, esCargo ? 1 : d.atributos.horas ?? '', letraRevista(d.atributos.revista!),
           d.atributos.instrumento ?? '', esCargo ? d.atributos.cargo : d.atributos.materia ?? d.atributos.cargo,
           d.espacio?.anioCarrera ? `${d.espacio.anioCarrera}°${d.espacio.division ?? ''}` : '', d.atributos.carrera ?? '',
-          propias.some(x=>x.clasificacion==='SIN_ACREDITAR')?'Pendiente':obligaciones, lic.join(', '), diasLic || '', otras.join(', '), justif.join(', '), paro || '', injust.join(', '), resumen.pendientes+' pendientes / '+resumen.conflictos+' revisiones',
+          sinAcreditar?'Pendiente':obligaciones, lic.join(', '), diasLic || '', otras.join(', '), justif.join(', '), paro || '', injust.join(', '), resumen.pendientes+' pendientes / '+resumen.conflictos+' revisiones',
         ]);
         r.alignment = { wrapText: true, vertical: 'top' };
         r.eachCell({ includeEmpty: true }, (c) => { c.border = { top: { style: 'thin' }, bottom: { style: 'thin' }, left: { style: 'thin' }, right: { style: 'thin' } }; });
@@ -181,6 +188,27 @@ export class DocumentosService {
     ws.addRow(['', '', '', '', '', '______________________________', '', '', '', '______________________________']);
     ws.addRow(['', '', '', '', '', 'Secretaría', '', '', '', `${inst.nombreAutoridad ? `${inst.nombreAutoridad} · ` : ''}${inst.tituloAutoridad}`]);
     ws.headerFooter.oddFooter = `&L${NOMBRE_APP}&R${PIE_INFORMES.replace(/&/g, '&&')}`;
+    blindarHoja(ws);
+    // SPEC-004 · D12: conciliación con las franjas de SPEC-002. Cada fila suma sus franjas; el total se recalcula
+    // aparte sobre todas las franjas propias del mes y debe coincidir. Pendientes y conflictos nunca se cuentan como ausentes.
+    const wc = wb.addWorksheet('Conciliación');
+    const CAMPOS = ['programadas', 'registradas', 'presentes', 'ausentes', 'justificadas', 'licencias', 'paros', 'pendientes', 'conflictos'] as const;
+    wc.addRow(['Docente', 'DNI', 'Designación', ...CAMPOS.map((c) => c[0].toUpperCase() + c.slice(1))]).font = { bold: true };
+    const suma = Object.fromEntries(CAMPOS.map((c) => [c, 0])) as Record<(typeof CAMPOS)[number], number>;
+    for (const d of filasHistoricas) {
+      const r = resumenes.get(d.id) ?? totales([]);
+      wc.addRow([`${d.docente.apellido}, ${d.docente.nombre}`, d.docente.dni, d.id, ...CAMPOS.map((c) => r[c])]);
+      for (const c of CAMPOS) suma[c] += r[c];
+    }
+    const ids = new Set(filasHistoricas.map((d) => d.id));
+    const global = totales(franjas.filter((x) => ids.has(x.designacionId) && !x.reemplazoDocenteId));
+    wc.addRow(['Suma de filas', '', '', ...CAMPOS.map((c) => suma[c])]).font = { bold: true };
+    wc.addRow(['Total de franjas del mes', '', '', ...CAMPOS.map((c) => global[c])]).font = { bold: true };
+    const conciliado = CAMPOS.every((c) => suma[c] === global[c]);
+    wc.addRow([conciliado ? 'Conciliado: sí' : 'Conciliado: NO · revisar antes de usar']).font = { bold: true, color: { argb: conciliado ? 'FF166534' : 'FFB91C1C' } };
+    wc.addRow(['Las horas cátedra no se convierten en días. Las franjas pendientes o en conflicto no se cuentan como ausencias.']);
+    [34, 12, 38, ...CAMPOS.map(() => 12)].forEach((w, i) => { wc.getColumn(i + 1).width = w; });
+    blindarHoja(wc);
     return { nombre: `planilla-mensual-${anio}-${String(mes).padStart(2, '0')}.xlsx`, buffer: Buffer.from(await wb.xlsx.writeBuffer()) };
   }
 
@@ -296,18 +324,22 @@ export class DocumentosService {
     });
   }
 
-  async constancia(a: Actor, docenteId: string, dto: ConstanciaServiciosDto) {
+  /**
+   * Datos de la constancia de servicios (snapshot de SPEC-001): filas por período laboral con su revisión de origen.
+   * Lo usan la constancia de SPEC-001 y la emisión versionada de SPEC-004. Lee con `db` (puede ser una transacción).
+   */
+  async datosConstancia(db: Prisma.TransactionClient, a: Actor, docenteId: string, fechaTexto?: string, corteTexto?: string, vistaPrevia = false) {
     const docente = await this.docenteVisible(a, docenteId);
-    const fecha = dto.fecha ? fechaCivil(dto.fecha) : hoy();
-    const corte = dto.corte ? fechaCivil(dto.corte) : fecha;
+    const fecha = fechaTexto ? fechaCivil(fechaTexto) : hoy();
+    const corte = corteTexto ? fechaCivil(corteTexto) : fecha;
     const inst=await this.institucion(a);
-    const periodos=await this.prisma.periodoDesignacion.findMany({
+    const periodos=await db.periodoDesignacion.findMany({
       where:{designacion:{docenteId,docente:{institucionId:a.institucionId}},alta:{lte:corte}},
       orderBy:[{alta:'asc'},{id:'asc'}],
     });
     if (!periodos.length) throw new NotFoundException('Sin períodos a la fecha de corte');
     const siguiente = corte.getUTCFullYear() + 1;
-    if(!dto.vistaPrevia && periodos.some(p=>segmentar(p.alta,p.alta,[p])[0].pendiente))
+    if(!vistaPrevia && periodos.some(p=>segmentar(p.alta,p.alta,[p])[0].pendiente))
       throw new ConflictException('Consulte la vista previa. Hay períodos sin acreditar');
     const filas = periodos.map(p=>{
       const ctx=(p.contexto??{}) as Record<string,string|null>;
@@ -318,39 +350,31 @@ export class DocumentosService {
       return [cargo,conocido && p.revista?REVISTA_LARGA[p.revista]:'Sin acreditar',p.dispAlta??'',baja?p.dispBaja??'':'',dmy(p.alta),
         baja?dmy(baja):p.hastaPrimeraObligacion?`Primera obligación del período lectivo ${siguiente}`:'Continúa'];
     });
-    const organo = /rector/i.test(inst.tituloAutoridad) ? 'La Rectoría' : 'La Dirección';
-    const suplente = filas.some(f=>f[1]===REVISTA_LARGA.SUPLENTE);
+    const datos: DatosConstancia = {filas,fuentes:periodos.map(p=>({id:p.id,revision:p.revision})),fecha:fecha.toISOString(),corte:corte.toISOString(),
+      agente:{apellido:docente.apellido,nombre:docente.nombre,dni:docente.dni},
+      institucion:{nombre:inst.nombre,localidad:inst.localidad,cue:inst.cue,titulo:inst.tituloAutoridad,autoridad:inst.nombreAutoridad}};
+    return { docente, corte, datos };
+  }
+
+  /** Verifica dentro de la transacción (bajo bloqueo del docente) que la historia laboral no cambió desde que se leyó. */
+  async historiaIntacta(tx: Prisma.TransactionClient, a: Actor, docenteId: string, corte: Date, fuentes: { id: string; revision: number }[]) {
+    await bloquearDocente(tx,a,docenteId);
+    const actuales=await tx.periodoDesignacion.findMany({where:{designacion:{docenteId},alta:{lte:corte}},
+      orderBy:[{alta:'asc'},{id:'asc'}],select:{id:true,revision:true}});
+    if(actuales.length!==fuentes.length || actuales.some((p,i)=>p.id!==fuentes[i].id||p.revision!==fuentes[i].revision))
+      throw new ConflictException('La historia cambió durante la emisión. Revise nuevamente');
+  }
+
+  async constancia(a: Actor, docenteId: string, dto: ConstanciaServiciosDto) {
+    const { docente, corte, datos } = await this.datosConstancia(this.prisma, a, docenteId, dto.fecha, dto.corte, dto.vistaPrevia);
     const id=randomUUID();
-    const buffer = await generarPdf({ titulo: `Constancia de servicios ${docente.apellido}`, margin: 56 }, (doc) => {
-      doc.font('Helvetica-Bold').fontSize(13).text(inst.nombre, { align: 'center' });
-      if (inst.localidad) doc.font('Helvetica').fontSize(9).text(`${inst.localidad}${inst.cue ? ` · CUE ${inst.cue}` : ''}`, { align: 'center' });
-      doc.moveDown(1).font('Helvetica-Bold').fontSize(12).text('CONSTANCIA DE SERVICIOS PRESTADOS', { align: 'center' });
-      doc.font('Helvetica').fontSize(8).text(`Corte ${dmy(corte)} · ${dto.vistaPrevia?'Consulta recalculada · sin emisión':id}`);
-      doc.moveDown(1).font('Helvetica').fontSize(10.5).text(
-        `${organo} del ${inst.nombre} certifica que ${docente.apellido.toUpperCase()}, ${docente.nombre}, D.N.I. N° ${dniConPuntos(docente.dni)}, ` +
-        'se ha desempeñado en este establecimiento en los siguientes períodos:', { align: 'justify' });
-      doc.moveDown(0.6);
-      tabla(doc, [
-        { titulo: 'Cargos', ancho: 170 }, { titulo: 'Sit. Rev.', ancho: 52 }, { titulo: 'Disp. N° Alta', ancho: 54 }, { titulo: 'Disp. N° Baja', ancho: 54 },
-        { titulo: 'Alta', ancho: 56, alinear: 'center' }, { titulo: 'Baja', ancho: 97, alinear: 'center' },
-      ], filas, { tamano: 8 });
-      doc.moveDown(0.8).fontSize(10);
-      if (suplente) doc.font('Helvetica-Bold').text(`En el ítem CONTINUA para el InSSSeP debe decir hasta la Primera Obligación Concurrente del año ${siguiente}.`).font('Helvetica').moveDown(0.6);
-      doc.text(
-        `Se extiende la presente constancia a pedido del interesado en ${inst.localidad ?? '__________'}, ${fecha.getUTCDate() === 1 ? 'al primer día' : `a los ${enLetras(fecha.getUTCDate())} días`} del mes de ` +
-        `${MESES[fecha.getUTCMonth()]} de ${enLetras(fecha.getUTCFullYear())}, a efectos de ser presentada ante las autoridades que lo requieran.`, { align: 'justify' });
-      doc.moveDown(4).text('_______________________________', { align: 'right' }).text(`${inst.nombreAutoridad ? `${inst.nombreAutoridad}\n` : ''}${inst.tituloAutoridad}`, { align: 'right' });
-    });
+    const buffer = await generarPdf({ titulo: `Constancia de servicios ${docente.apellido}`, margin: 56 },
+      (doc) => dibujarConstancia(doc, datos, dto.vistaPrevia ? 'Consulta recalculada · sin emisión' : id));
     if (!dto.vistaPrevia) await this.prisma.$transaction(async tx=>{
-      await bloquearDocente(tx,a,docenteId);
-      const actuales=await tx.periodoDesignacion.findMany({where:{designacion:{docenteId},alta:{lte:corte}},
-        orderBy:[{alta:'asc'},{id:'asc'}],select:{id:true,revision:true}});
-      if(actuales.length!==periodos.length || actuales.some((p,i)=>p.id!==periodos[i].id||p.revision!==periodos[i].revision))
-        throw new ConflictException('La historia cambió durante la emisión. Revise nuevamente');
+      await this.historiaIntacta(tx, a, docenteId, corte, datos.fuentes);
       await tx.constanciaEmitida.create({data:{
       id,docenteId,emisorId:a.usuarioId,corte,plantilla:'servicios-v1',
-      datos:{filas,fuentes:periodos.map(p=>({id:p.id,revision:p.revision})),fecha:fecha.toISOString(),agente:{apellido:docente.apellido,nombre:docente.nombre,dni:docente.dni},
-        institucion:{nombre:inst.nombre,localidad:inst.localidad,cue:inst.cue,titulo:inst.tituloAutoridad,autoridad:inst.nombreAutoridad}},
+      datos:{filas:datos.filas,fuentes:datos.fuentes,fecha:datos.fecha,agente:datos.agente,institucion:datos.institucion},
       sha256:createHash('sha256').update(buffer).digest('hex'),
       }});
     });
@@ -445,8 +469,47 @@ export class DocumentosService {
   }
 }
 
-/** Dibuja el IL-01 / IL-02 en folios de 15 filas, con encabezado y pie de firma en cada folio. */
-function dibujarIL(doc: PDFKit.PDFDocument, inf: InformeIL) {
+export interface DatosConstancia {
+  filas: string[][]; fuentes: { id: string; revision: number }[]; fecha: string; corte: string;
+  agente: { apellido: string; nombre: string; dni: string };
+  institucion: { nombre: string; localidad: string | null; cue: string | null; titulo: string; autoridad: string | null };
+}
+
+/** Constancia de servicios dibujada SOLO a partir de su snapshot. La zona de firma queda en blanco: no se simula firma. */
+export function dibujarConstancia(doc: PDFKit.PDFDocument, d: DatosConstancia, referencia: string) {
+  const inst = d.institucion, fecha = new Date(d.fecha), corte = new Date(d.corte);
+  const organo = /rector/i.test(inst.titulo) ? 'La Rectoría' : 'La Dirección';
+  const suplente = d.filas.some((f) => f[1] === REVISTA_LARGA.SUPLENTE);
+  const siguiente = corte.getUTCFullYear() + 1;
+  doc.font('Helvetica-Bold').fontSize(13).text(inst.nombre, { align: 'center' });
+  if (inst.localidad) doc.font('Helvetica').fontSize(9).text(`${inst.localidad}${inst.cue ? ` · CUE ${inst.cue}` : ''}`, { align: 'center' });
+  doc.moveDown(1).font('Helvetica-Bold').fontSize(12).text('CONSTANCIA DE SERVICIOS PRESTADOS', { align: 'center' });
+  doc.font('Helvetica').fontSize(8).text(`Corte ${dmy(corte)} · ${referencia}`);
+  doc.moveDown(1).font('Helvetica').fontSize(10.5).text(
+    `${organo} del ${inst.nombre} certifica que ${d.agente.apellido.toUpperCase()}, ${d.agente.nombre}, D.N.I. N° ${dniConPuntos(d.agente.dni)}, ` +
+    'se ha desempeñado en este establecimiento en los siguientes períodos:', { align: 'justify' });
+  doc.moveDown(0.6);
+  tabla(doc, [
+    { titulo: 'Cargos', ancho: 170 }, { titulo: 'Sit. Rev.', ancho: 52 }, { titulo: 'Disp. N° Alta', ancho: 54 }, { titulo: 'Disp. N° Baja', ancho: 54 },
+    { titulo: 'Alta', ancho: 56, alinear: 'center' }, { titulo: 'Baja', ancho: 97, alinear: 'center' },
+  ], d.filas, { tamano: 8 });
+  doc.moveDown(0.8).fontSize(10);
+  if (suplente) doc.font('Helvetica-Bold').text(`En el ítem CONTINUA para el InSSSeP debe decir hasta la Primera Obligación Concurrente del año ${siguiente}.`).font('Helvetica').moveDown(0.6);
+  doc.text(
+    `Se extiende la presente constancia a pedido del interesado en ${inst.localidad ?? '__________'}, ${fecha.getUTCDate() === 1 ? 'al primer día' : `a los ${enLetras(fecha.getUTCDate())} días`} del mes de ` +
+    `${MESES[fecha.getUTCMonth()]} de ${enLetras(fecha.getUTCFullYear())}, a efectos de ser presentada ante las autoridades que lo requieran.`, { align: 'justify' });
+  if (doc.y > doc.page.height - 150) doc.addPage();
+  doc.moveDown(4).text('_______________________________', { align: 'right' }).text(`${inst.autoridad ? `${inst.autoridad}\n` : ''}${inst.titulo}`, { align: 'right' });
+  if (referencia.startsWith('Folio')) doc.moveDown(1).fontSize(7).fillColor('#374151').text('Firma manuscrita y sello requeridos: este archivo no contiene firma digital.', { align: 'right' }).fillColor('black');
+}
+
+/** Datos mínimos para dibujar un IL: los de la vista previa o los del snapshot emitido. */
+export type DatosDibujoIL = Pick<InformeIL, 'planilla' | 'titulo' | 'periodo' | 'institucion' | 'filas'> & { conteos?: { excluidas: number } };
+/** Marca de la emisión: borrador (sin folio) u oficial (folio, plantilla y huella del snapshot). */
+export type MarcaIL = { borrador: true } | { borrador: false; folio: number; anio: number; plantilla: string; huella: string; rectifica?: number | null };
+
+/** Dibuja el IL-01 / IL-02 en hojas de 15 filas, con encabezado y zona de firma en blanco en cada hoja. */
+export function dibujarIL(doc: PDFKit.PDFDocument, inf: DatosDibujoIL, marca: MarcaIL) {
   const il1 = inf.planilla === 'IL1';
   const cols: ColumnaTabla[] = [
     { titulo: 'N° Documento', ancho: 52 }, { titulo: 'Sexo', ancho: 24, alinear: 'center' }, { titulo: 'Apellido y Nombre', ancho: 130 },
@@ -467,7 +530,13 @@ function dibujarIL(doc: PDFKit.PDFDocument, inf: InformeIL) {
     doc.font('Helvetica').fontSize(8.5)
       .text(`Mes / Año: ${inf.periodo}`, x0 + 160, doc.page.margins.top + 18, { width: ancho - 320, align: 'center' })
       .text(`Código de Oficina / Anexo: ${inf.institucion.cuof ?? '—'}     Unidad Educativa: ${inf.institucion.nombre}`, x0 + 160, doc.page.margins.top + 30, { width: ancho - 320, align: 'center' });
-    doc.font('Helvetica-Bold').fontSize(9).text(`Folio N° ${f + 1} de ${folios}`, x0 + ancho - 150, doc.page.margins.top + 4, { width: 150, align: 'right' });
+    doc.font('Helvetica-Bold').fontSize(9).text(marca.borrador ? 'BORRADOR · sin folio' : `Folio N° ${marca.folio}/${marca.anio}`, x0 + ancho - 150, doc.page.margins.top + 4, { width: 150, align: 'right' });
+    doc.font('Helvetica').fontSize(8).text(`Hoja ${f + 1} de ${folios}`, x0 + ancho - 150, doc.page.margins.top + 16, { width: 150, align: 'right' });
+    if (!marca.borrador && marca.rectifica) doc.fontSize(7).text(`Rectifica folio N° ${marca.rectifica}/${marca.anio}`, x0 + ancho - 150, doc.page.margins.top + 27, { width: 150, align: 'right' });
+    if (marca.borrador) {
+      doc.save().rotate(-20, { origin: [doc.page.width / 2, doc.page.height / 2] }).font('Helvetica-Bold').fontSize(90).fillColor('#E5E7EB')
+        .text('BORRADOR', 0, doc.page.height / 2 - 50, { width: doc.page.width, align: 'center', lineBreak: false }).restore().fillColor('black');
+    }
     doc.x = x0; doc.y = doc.page.margins.top + 52;
     const filas = inf.filas.slice(f * POR_FOLIO, (f + 1) * POR_FOLIO).map((r) => [
       r.dni, r.sexo, r.apellidoNombre, r.codigoCargo, r.descripcionCargo, r.revista, r.codigoLicencia, r.articulo,
@@ -475,9 +544,14 @@ function dibujarIL(doc: PDFKit.PDFDocument, inf: InformeIL) {
     ]);
     if (!filas.length) filas.push(cols.map((_, i) => (i === 2 ? 'Sin novedades en el mes' : '')));
     tabla(doc, cols, filas, { tamano: 7.5 });
-    doc.moveDown(1).font('Helvetica').fontSize(8).text('Observaciones: ______________________________________________________________________________', x0);
+    doc.moveDown(1).font('Helvetica').fontSize(8);
+    if (marca.borrador && inf.conteos?.excluidas)
+      doc.font('Helvetica-Bold').text(`${inf.conteos.excluidas} candidata(s) excluida(s) por validación: consulte la vista previa.`, x0).font('Helvetica');
+    doc.text('Observaciones: ______________________________________________________________________________', x0);
     doc.moveDown(2.2).text('_______________________________', x0 + ancho - 220, doc.y, { width: 220, align: 'center' })
-      .text(`Firma y sello · ${inf.institucion.tituloAutoridad}`, x0 + ancho - 220, doc.y, { width: 220, align: 'center' });
+      .text(`Firma y sello · ${inf.institucion.tituloAutoridad}${inf.institucion.nombreAutoridad ? ` · ${inf.institucion.nombreAutoridad}` : ''}`, x0 + ancho - 220, doc.y, { width: 220, align: 'center' });
+    if (!marca.borrador) doc.fontSize(6.5).fillColor('#374151')
+      .text(`Plantilla ${marca.plantilla} · Huella ${marca.huella.slice(0, 16)} · Firma manuscrita requerida: este archivo no contiene firma digital.`, x0, doc.y + 4).fillColor('black');
     doc.x = x0;
   }
 }

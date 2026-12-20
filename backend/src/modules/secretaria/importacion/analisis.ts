@@ -92,6 +92,9 @@ export function analizarPlanilla(filas: FilaPlanilla[], ctx: ContextoAnalisis) {
     const yaCargadas = new Set((existente?.designaciones ?? []).map(claveDesignacion));
 
     const designaciones: DesignacionImportada[] = g.filas.map((f) => {
+      // SPEC-005: hallazgos de lectura de celdas (fórmulas, fechas, combinadas, encabezados duplicados).
+      problemas.push(...(f.problemas ?? []));
+      avisos.push(...(f.avisos ?? []));
       const revista = revistaDeTexto(f.revista);
       if (!revista) problemas.push(`Fila ${f.fila}: situación de revista "${f.revista}" no reconocida`);
       if (f.seccion === 'HORAS' && (f.cantidad === null || !Number.isInteger(f.cantidad) || f.cantidad < 1 || f.cantidad > 30))
@@ -103,7 +106,9 @@ export function analizarPlanilla(filas: FilaPlanilla[], ctx: ContextoAnalisis) {
       if (f.anio && anio === null) avisos.push(`Fila ${f.fila}: año "${f.anio}" no interpretado`);
       const d: DesignacionImportada = {
         fila: f.fila, seccion: f.seccion, unidad: f.unidad, horas: f.seccion === 'HORAS' ? f.cantidad : null, revista,
-        disposicion: f.disposicion, numeroDisposicion: numeroDisposicion(f.disposicion), fechaDesde: fechaEnTexto(f.disposicion), anio, division, carrera,
+        // Una disposición convertida en fecha/número por Excel no se interpreta (ni número ni fecha de alta).
+        disposicion: f.disposicion, numeroDisposicion: f.disposicionDudosa ? null : numeroDisposicion(f.disposicion),
+        fechaDesde: f.disposicionDudosa ? null : fechaEnTexto(f.disposicion), anio, division, carrera,
       };
       d.existente = yaCargadas.has(claveDesignacion(d));
       return d;

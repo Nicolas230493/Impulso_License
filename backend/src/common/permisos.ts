@@ -33,6 +33,10 @@ export const PERMISOS = {
   CIERRES_VER: { codigo: 'cierres.ver', modulo: 'cierres', descripcion: 'Consultar cierres mensuales y su preflight' },
   CIERRES_CERRAR: { codigo: 'cierres.cerrar', modulo: 'cierres', descripcion: 'Cerrar o recerrar un mes con resumen consolidado' },
   CIERRES_REABRIR: { codigo: 'cierres.reabrir', modulo: 'cierres', descripcion: 'Reabrir un mes cerrado con motivo e instrumento' },
+  DOCUMENTOS_EMITIR: { codigo: 'documentos.emitir', modulo: 'documentos', descripcion: 'Emitir, rectificar y anular documentos oficiales con folio' },
+  DOCUMENTOS_CATALOGO: { codigo: 'documentos.catalogo', modulo: 'documentos', descripcion: 'Acreditar artículos del catálogo IL con su fuente normativa' },
+  IMPORTACION_APLICAR: { codigo: 'importacion.aplicar', modulo: 'importacion', descripcion: 'Aplicar un plan de importación aprobado' },
+  IMPORTACION_COMPENSAR: { codigo: 'importacion.compensar', modulo: 'importacion', descripcion: 'Compensar una aplicación de importación con motivo' },
   DATOS_SENSIBLES_VER: { codigo: 'datos_sensibles.ver', modulo: 'docentes', descripcion: 'Acceder a documentación médica y datos sensibles de terceros' },
 } as const;
 

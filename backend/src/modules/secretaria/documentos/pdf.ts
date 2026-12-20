@@ -4,9 +4,11 @@ import { NOMBRE_APP, PIE_INFORMES } from '../../reportes/exportar';
 
 export type Doc = PDFKit.PDFDocument;
 
-export function generarPdf(opciones: PDFKit.PDFDocumentOptions & { titulo: string }, dibujar: (doc: Doc) => void): Promise<Buffer> {
+/** `fecha` fija la fecha de creación del PDF: con el mismo snapshot y la misma fecha, los bytes son reproducibles. */
+export function generarPdf({ titulo, fecha, ...opciones }: PDFKit.PDFDocumentOptions & { titulo: string; fecha?: Date }, dibujar: (doc: Doc) => void): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true, ...opciones, info: { Title: opciones.titulo, Creator: NOMBRE_APP, Producer: NOMBRE_APP } });
+    const doc = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true, ...opciones,
+      info: { Title: titulo, Creator: NOMBRE_APP, Producer: NOMBRE_APP, ...(fecha ? { CreationDate: fecha, ModDate: fecha } : {}) } });
     const partes: Buffer[] = [];
     doc.on('data', (b: Buffer) => partes.push(b));
     doc.on('end', () => resolve(Buffer.concat(partes)));

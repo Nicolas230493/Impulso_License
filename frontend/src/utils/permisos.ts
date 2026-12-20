@@ -28,4 +28,8 @@ export const P = {
   CIERRES_VER: 'cierres.ver',
   CIERRES_CERRAR: 'cierres.cerrar',
   CIERRES_REABRIR: 'cierres.reabrir',
+  DOCUMENTOS_EMITIR: 'documentos.emitir',
+  DOCUMENTOS_CATALOGO: 'documentos.catalogo',
+  IMPORTACION_APLICAR: 'importacion.aplicar',
+  IMPORTACION_COMPENSAR: 'importacion.compensar',
 } as const;

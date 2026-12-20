@@ -5,11 +5,13 @@ import { EstructuraService } from './estructura.service';
 import { ImportacionService } from './importacion/importacion.service';
 import { DocumentosService } from './documentos/documentos.service';
 import { ActasService } from './actas.service';
+import { EmisionesService } from './documentos/emisiones.service';
+import { EmisionesController } from './documentos/emisiones.controller';
 
 /** Adecuación a la documentación de Secretaría (IES): estructura, importación, documentos y actas. */
 @Module({
   imports: [LicenciasModule],
-  controllers: [SecretariaController],
-  providers: [EstructuraService, ImportacionService, DocumentosService, ActasService],
+  controllers: [SecretariaController, EmisionesController],
+  providers: [EstructuraService, ImportacionService, DocumentosService, ActasService, EmisionesService],
 })
 export class SecretariaModule {}

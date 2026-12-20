@@ -93,3 +93,39 @@ export function leerEntradaZip(datos: Buffer, nombre: string, limites: LimitesZi
   }
   return null;
 }
+
+/** Nombres de las entradas de un ZIP ya verificado. */
+export function entradasZip(datos: Buffer): string[] {
+  const fin = buscarFin(datos);
+  const entradas = datos.readUInt16LE(fin + 10);
+  let p = datos.readUInt32LE(fin + 16);
+  const nombres: string[] = [];
+  for (let i = 0; i < entradas; i++) {
+    const largoNombre = datos.readUInt16LE(p + 28), largoExtra = datos.readUInt16LE(p + 30), largoComentario = datos.readUInt16LE(p + 32);
+    nombres.push(datos.toString('utf8', p + 46, p + 46 + largoNombre));
+    p += 46 + largoNombre + largoExtra + largoComentario;
+  }
+  return nombres;
+}
+
+/**
+ * SPEC-005 · Inspección de un documento OOXML antes de abrirlo: rutas seguras, estructura esperada y sin contenido
+ * activo (macros, ActiveX, objetos incrustados, vínculos externos). No se ejecuta ni se resuelve nada: solo se rechaza.
+ */
+export function inspeccionarOoxml(datos: Buffer, tipo: 'xlsx' | 'docx'): void {
+  verificarZip(datos);
+  const nombres = entradasZip(datos);
+  for (const n of nombres) {
+    if (!n || n.startsWith('/') || n.includes('\\') || n.includes('\0') || /^[a-z]:/i.test(n) || n.split('/').some((s) => s === '..' || s === '.'))
+      throw new ZipInseguroError(`Ruta interna no admitida (${n.slice(0, 60)})`);
+  }
+  const bajo = nombres.map((n) => n.toLowerCase());
+  if (new Set(bajo).size !== bajo.length) throw new ZipInseguroError('Entradas duplicadas');
+  if (!bajo.includes('[content_types].xml')) throw new ZipInseguroError('No es un documento Office Open XML');
+  const principal = tipo === 'xlsx' ? 'xl/workbook.xml' : 'word/document.xml';
+  if (!bajo.includes(principal)) throw new ZipInseguroError(tipo === 'xlsx' ? 'No es un libro de Excel (.xlsx)' : 'No es un documento de Word (.docx)');
+  const activo = bajo.find((n) => /vbaproject|vbadata|\/activex\/|\/embeddings\/|\/externallinks\/|\.bin$|\.exe$|\.dll$|\.js$|\.vbs$/.test(n));
+  if (activo) throw new ZipInseguroError(`Contenido activo no admitido (${activo.slice(0, 60)})`);
+  const tipos = leerEntradaZip(datos, nombres[bajo.indexOf('[content_types].xml')])!.toString('utf8');
+  if (/macroEnabled|vbaProject|activeX|oleObject/i.test(tipos)) throw new ZipInseguroError('El archivo declara macros u objetos activos');
+}

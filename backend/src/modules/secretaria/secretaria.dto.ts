@@ -77,3 +77,20 @@ export class InformeDocenteDto {
   /** Códigos de motivo a incluir (p. ej. 1.1, 1.2 para un pedido de largo tratamiento). Vacío = todos. */
   @IsOptional() @IsArray() @IsString({ each: true }) motivos?: string[];
 }
+
+/** SPEC-005 · Aplicación de un plan de importación aprobado (clave idempotente y huella del plan revisado). */
+export class AplicacionImportacionDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{8,100}$/) clave!: string;
+  @IsString() @Matches(/^[a-f0-9]{64}$/) planHuella!: string;
+  @IsOptional() @IsIn(['ATOMICO', 'PARCIAL']) modo?: 'ATOMICO' | 'PARCIAL';
+  @IsOptional() @IsString() @MaxLength(500) motivo?: string;
+  /** Acreditación para aplicar una fuente de un año anterior como histórico (p. ej. el ejemplo 2025). */
+  @IsOptional() @IsString() @MaxLength(500) autorizacion?: string;
+}
+
+/** SPEC-005 · Compensación de una aplicación: motivo, clave idempotente y huella de la vista previa revisada. */
+export class CompensacionImportacionDto {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{8,100}$/) clave!: string;
+  @IsString() @Matches(/^[a-f0-9]{64}$/) huella!: string;
+  @IsString() @Matches(/\S{2,}.*\S/) @MaxLength(500) motivo!: string;
+}

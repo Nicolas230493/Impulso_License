@@ -11,6 +11,8 @@ export class CargoDto {
   @IsEnum(TipoCargo) tipo: TipoCargo;
   /** Código de cargo de la Res. 872/02 (3 dígitos), el que va en los informes IL. */
   @IsOptional() @Matches(/^\d{3}$/, { message: 'El código de la Res. 872/02 tiene 3 dígitos' }) codigoOficial?: string;
+  /** SPEC-004: DOCENTE lleva código oficial en el IL; NO_DOCENTE (administrativo/servicios) lo omite. Sin dato = sin acreditar. */
+  @IsOptional() @IsIn(['DOCENTE', 'NO_DOCENTE']) escalafon?: string;
   @IsOptional() @IsBoolean() activo?: boolean;
 }
 

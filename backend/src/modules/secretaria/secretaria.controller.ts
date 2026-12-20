@@ -12,7 +12,7 @@ import { ImportacionService } from './importacion/importacion.service';
 import { DocumentosService, ADJUNTOS_ELEVACION } from './documentos/documentos.service';
 import { ActasService } from './actas.service';
 import {
-  CalendarioEscolarDto, CarreraDto, ConstanciaServiciosDto, CorreccionItemDto, DiaNoLaborableDto, EnvioActaDto, GenerarActasDto, InformeDocenteDto, NotaElevacionDto, SedeDto,
+  AplicacionImportacionDto, CalendarioEscolarDto, CarreraDto, CompensacionImportacionDto, ConstanciaServiciosDto, CorreccionItemDto, DiaNoLaborableDto, EnvioActaDto, GenerarActasDto, InformeDocenteDto, NotaElevacionDto, SedeDto,
 } from './secretaria.dto';
 
 const MIME = { pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
@@ -64,6 +64,17 @@ export class SecretariaController {
   // ── Importación inicial ──
   @Get('importaciones') @RequierePermisos(P.DOCENTES_GESTIONAR)
   importaciones(@ActorActual() a: Actor) { return this.importacion.listar(a); }
+  @Get('importaciones/mapeos') @RequierePermisos(P.DOCENTES_GESTIONAR)
+  mapeos() { return this.importacion.mapeos(); }
+  @Get('importaciones/aplicaciones/:aid/cambios') @RequierePermisos(P.DOCENTES_GESTIONAR)
+  cambiosImportacion(@ActorActual() a: Actor, @Param('aid', ParseUUIDPipe) aid: string, @Query('pagina') pagina?: string,
+    @Query('operacion') operacion?: string, @Query('entidad') entidad?: string) {
+    return this.importacion.cambios(a, aid, { pagina: Number(pagina) || 1, operacion, entidad });
+  }
+  @Get('importaciones/aplicaciones/:aid/compensacion') @RequierePermisos(P.IMPORTACION_COMPENSAR)
+  compensacionPrevia(@ActorActual() a: Actor, @Param('aid', ParseUUIDPipe) aid: string) { return this.importacion.compensacionPrevia(a, aid); }
+  @Post('importaciones/aplicaciones/:aid/compensar') @HttpCode(200) @RequierePermisos(P.IMPORTACION_COMPENSAR)
+  compensar(@ActorActual() a: Actor, @Param('aid', ParseUUIDPipe) aid: string, @Body() dto: CompensacionImportacionDto) { return this.importacion.compensar(a, aid, dto); }
   @Get('importaciones/:id') @RequierePermisos(P.DOCENTES_GESTIONAR)
   importacionDetalle(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.importacion.obtener(a, id); }
   @Post('importaciones/planilla-mensual') @HttpCode(200) @RequierePermisos(P.DOCENTES_GESTIONAR) @SubirArchivo()
@@ -74,8 +85,16 @@ export class SecretariaController {
   corregirItem(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Param('itemId', ParseUUIDPipe) itemId: string, @Body() dto: CorreccionItemDto) {
     return this.importacion.corregir(a, id, itemId, dto);
   }
-  @Post('importaciones/:id/aplicar') @HttpCode(200) @RequierePermisos(P.DOCENTES_GESTIONAR)
-  aplicar(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.importacion.aplicar(a, id); }
+  @Get('importaciones/:id/plan') @RequierePermisos(P.DOCENTES_GESTIONAR)
+  planImportacion(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.importacion.plan(a, id); }
+  @Get('importaciones/:id/aplicaciones') @RequierePermisos(P.DOCENTES_GESTIONAR)
+  aplicacionesImportacion(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.importacion.aplicaciones(a, id); }
+  @Get('importaciones/:id/errores') @RequierePermisos(P.DOCENTES_GESTIONAR)
+  async erroresImportacion(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response, @Query('estado') estado?: string) {
+    enviar(res, await this.importacion.erroresExcel(a, id, estado));
+  }
+  @Post('importaciones/:id/aplicar') @HttpCode(200) @RequierePermisos(P.IMPORTACION_APLICAR)
+  aplicar(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AplicacionImportacionDto) { return this.importacion.aplicar(a, id, dto); }
   @Post('importaciones/:id/descartar') @HttpCode(200) @RequierePermisos(P.DOCENTES_GESTIONAR)
   descartar(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.importacion.descartarLote(a, id); }
 
