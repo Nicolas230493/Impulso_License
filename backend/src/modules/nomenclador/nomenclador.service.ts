@@ -1,3 +1,6 @@
+import { fechaCivil } from '../cargos/vigencia';
+import {createHash} from 'node:crypto';
+import {huella} from '../cierres/cierres.service';
 import { ZipInseguroError } from '../../common/zip-seguro';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -44,45 +47,66 @@ export class NomencladorService {
   }
 
   /** Régimen donde se carga el nomenclador: el indicado o el de la Ley 647-E de la institución (se crea si falta). */
-  private async regimen(a: Actor, regimenId: string | undefined, crear: boolean, tx: Prisma.TransactionClient | PrismaService = this.prisma) {
+  private async regimen(a: Actor, regimenId: string | undefined, alta: { desde: Date; fuente: string } | null, tx: Prisma.TransactionClient | PrismaService = this.prisma) {
     if (regimenId) {
       const r = await tx.regimenLicencia.findFirst({ where: { id: regimenId, institucionId: a.institucionId } });
       if (!r) throw new NotFoundException('Régimen inexistente');
       return r;
     }
     const existente = await tx.regimenLicencia.findUnique({ where: { institucionId_codigo: { institucionId: a.institucionId, codigo: CODIGO_REGIMEN_647E } } });
-    if (existente || !crear) return existente;
+    if (existente || !alta) return existente;
     return tx.regimenLicencia.create({
       data: {
         institucionId: a.institucionId, codigo: CODIGO_REGIMEN_647E, nombre: 'Estatuto del Docente — Ley 647-E (Chaco)', tipoGestion: 'PUBLICA',
-        normativa: 'Ley 647-E, títulos XVI a XIX (arts. 305 a 350). Nomenclador de licencias 2026.', vigenteDesde: parseFecha('2026-01-01'),
+        normativa: alta.fuente, vigenteDesde: alta.desde,
       },
     });
   }
 
-  async vistaPrevia(a: Actor, file: ArchivoSubido | undefined, regimenId?: string) {
-    const nuevo = await this.leerExcel(file);
-    const r = await this.regimen(a, regimenId, false);
-    const actual = r ? await cargarActual(this.prisma as unknown as Prisma.TransactionClient, r.id) : { motivos: [], variantes: [] };
-    return { regimen: r ? { id: r.id, codigo: r.codigo, nombre: r.nombre } : null, totales: { motivos: nuevo.motivos.length, variantes: nuevo.variantes.length }, ...diferencias(nuevo, actual) };
+  private firmaImportacion(file: ArchivoSubido, regimenId: string | undefined, cambios: ReturnType<typeof diferencias>) {
+    const archivo = createHash('sha256').update(file.buffer).digest('hex');
+    return huella({archivo, regimenId, ...cambios, variantesADesactivar:[...cambios.variantesADesactivar].sort()});
   }
 
-  async aplicar(a: Actor, file: ArchivoSubido | undefined, regimenId?: string) {
+  async vistaPrevia(a: Actor, file: ArchivoSubido | undefined, regimenId?: string) {
+    const nuevo = await this.leerExcel(file);
+    const r = await this.regimen(a, regimenId, null);
+    const actual = r ? await cargarActual(this.prisma as unknown as Prisma.TransactionClient, r.id) : { motivos: [], variantes: [] };
+    const cambios = diferencias(nuevo, actual);
+    const vista = await this.prisma.auditoria.create({data:{ institucionId:a.institucionId, usuarioId:a.usuarioId,
+      accion:'PREVISUALIZAR_NOMENCLADOR', entidad:'regimen_licencia', entidadId:r?.id,
+      valoresNuevos:{ firma:this.firmaImportacion(file!, r?.id, cambios) } }, select:{id:true}});
+    return { vistaId:vista.id, regimen: r ? { id: r.id, codigo: r.codigo, nombre: r.nombre } : null, totales: { motivos: nuevo.motivos.length, variantes: nuevo.variantes.length }, ...cambios };
+  }
+
+  async aplicar(a: Actor, file: ArchivoSubido | undefined, dto: {regimenId?:string; vistaId:string; fuente:string; vigenciaDesde:string}) {
+    const {regimenId,vistaId,fuente}=dto;
+    const desde = fechaCivil(dto.vigenciaDesde);
+    if (!vistaId || !fuente?.trim() || fuente.trim().length < 5 || /https?:\/\//i.test(fuente))
+      throw new BadRequestException('Indique la vista previa y la referencia privada de la fuente cotejada');
     const nuevo = await this.leerExcel(file);
     if (nuevo.errores.length) throw new BadRequestException({ message: 'El archivo tiene errores; corríjalos antes de aplicar', errores: nuevo.errores.map((e) => `${e.hoja} fila ${e.fila}: ${e.mensaje}`) });
     return this.prisma.$transaction(async (tx) => {
-      const r = (await this.regimen(a, regimenId, true, tx))!;
-      const antes = diferencias(nuevo, await cargarActual(tx, r.id));
-      const res = await aplicarNomenclador(tx, r.id, nuevo, { usuarioId: a.usuarioId, vigenciaDesde: parseFecha('2026-01-01') });
+      await tx.$queryRaw`SELECT id FROM instituciones WHERE id=${a.institucionId} FOR UPDATE`;
+      const previo = await this.regimen(a, regimenId, null, tx);
+      const antes = diferencias(nuevo, previo ? await cargarActual(tx, previo.id) : {motivos:[],variantes:[]});
+      const firma = this.firmaImportacion(file!, previo?.id, antes);
+      const vista = await tx.auditoria.findFirst({where:{id:vistaId, institucionId:a.institucionId, usuarioId:a.usuarioId,
+        accion:'PREVISUALIZAR_NOMENCLADOR', valoresNuevos:{path:['firma'],equals:firma}}});
+      if (!vista) throw new ConflictException('El archivo o el catálogo cambió. Vuelva a revisar las diferencias');
+      if (previo && (desde < previo.vigenteDesde || (previo.vigenteHasta && desde > previo.vigenteHasta)))
+        throw new BadRequestException('La fecha de la fuente queda fuera del régimen');
+      const r = previo ?? (await this.regimen(a, regimenId, { desde, fuente:fuente.trim() }, tx))!;
+      const res = await aplicarNomenclador(tx, r.id, nuevo, { usuarioId: a.usuarioId, vigenciaDesde: desde });
       await this.auditoria.registrar(a, 'IMPORTAR_NOMENCLADOR', 'regimen_licencia', r.id, null, {
-        ...res, nuevas: antes.variantesNuevas.length, modificadas: antes.variantesModificadas.length, desactivadas: antes.variantesADesactivar,
+        ...res, vistaId, firma, vigenciaDesde:dto.vigenciaDesde, fuente:fuente.trim(), nuevas: antes.variantesNuevas.length, modificadas: antes.variantesModificadas.length, desactivadas: antes.variantesADesactivar,
       }, tx);
       return { regimenId: r.id, ...res };
     }, { timeout: 60_000 });
   }
 
   async listar(a: Actor, regimenId?: string) {
-    const r = await this.regimen(a, regimenId, false);
+    const r = await this.regimen(a, regimenId, null);
     if (!r) return { regimen: null, motivos: [] };
     const h = hoy();
     const motivos = await this.prisma.motivoLicencia.findMany({
@@ -126,6 +150,7 @@ export class NomencladorService {
     try { definicion = parsearRegla(dto.definicion); } catch (e) { throw new BadRequestException((e as Error).message); }
     const desde = parseFecha(dto.vigenciaDesde);
     return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM instituciones WHERE id=${a.institucionId} FOR UPDATE`;
       const ultima = await tx.reglaVariante.findFirst({ where: { varianteId }, orderBy: { version: 'desc' } });
       if (ultima && desde <= ultima.vigenciaDesde) throw new ConflictException('La nueva versión debe empezar después de la vigencia de la anterior');
       if (ultima && (!ultima.vigenciaHasta || ultima.vigenciaHasta >= desde)) await tx.reglaVariante.update({ where: { id: ultima.id }, data: { vigenciaHasta: sumarDias(desde, -1) } });

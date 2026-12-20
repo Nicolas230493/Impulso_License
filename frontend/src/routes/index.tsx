@@ -3,7 +3,7 @@ import { createBrowserRouter, Navigate, Outlet, useLocation } from 'react-router
 import { useAuth } from '@/hooks/useAuth';
 import AppLayout from '@/layouts/AppLayout';
 import { Cargando, Vacio } from '@/components/ui';
-import { P } from '@/utils/permisos';
+import { P, permisosDocumentales } from '@/utils/permisos';
 
 const Login = lazy(() => import('@/pages/Login'));
 const Panel = lazy(() => import('@/pages/Panel'));
@@ -73,7 +73,7 @@ export const router = createBrowserRouter([
           { path: 'reemplazos', element: s(<Con permisos={[P.REEMPLAZOS_VER, P.REEMPLAZOS_GESTIONAR]}><ReemplazosLista /></Con>) },
           { path: 'reemplazos/nuevo', element: s(<Con permisos={[P.REEMPLAZOS_GESTIONAR]}><ReemplazoForm /></Con>) },
           { path: 'asistencia', element: s(<Con permisos={[P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR]}><Asistencia /></Con>) },
-          { path: 'secretaria', element: s(<Con permisos={[P.LICENCIAS_REVISAR, P.LICENCIAS_VER_TODAS, P.REPORTES_VER, P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR, P.DOCENTES_GESTIONAR, P.CARGOS_GESTIONAR, P.CIERRES_VER, P.CIERRES_CERRAR, P.CIERRES_REABRIR]}><Secretaria /></Con>) },
+          { path: 'secretaria', element: s(<Con permisos={[P.LICENCIAS_REVISAR, P.LICENCIAS_VER_TODAS, P.REPORTES_VER, P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR, P.DOCENTES_GESTIONAR, P.CARGOS_GESTIONAR, P.CIERRES_VER, P.CIERRES_CERRAR, P.CIERRES_REABRIR, ...permisosDocumentales]}><Secretaria /></Con>) },
           { path: 'informes', element: s(<Con permisos={[P.REPORTES_VER]}><Informes /></Con>) },
           { path: 'config/catalogo', element: s(<Con permisos={[P.CATALOGO_GESTIONAR, P.CIRCUITOS_GESTIONAR]}><Catalogo /></Con>) },
           { path: 'config/nomenclador', element: s(<Con permisos={[P.NOMENCLADOR_GESTIONAR, P.CATALOGO_GESTIONAR]}><NomencladorAdmin /></Con>) },

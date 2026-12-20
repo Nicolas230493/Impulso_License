@@ -10,6 +10,7 @@ import { P } from '@/utils/permisos';
 
 interface Cambio { campo: string; antes: unknown; despues: unknown }
 interface VistaPrevia {
+  vistaId:string;
   regimen: { nombre: string } | null; totales: { motivos: number; variantes: number };
   motivosNuevos: string[]; variantesNuevas: string[]; variantesModificadas: { codigo: string; cambios: Cambio[] }[]; variantesADesactivar: string[];
   sinCambios: number; avisos: { codigo?: string; hoja: string; fila: number; mensaje: string }[]; errores: { hoja: string; fila: number; mensaje: string }[];
@@ -25,6 +26,8 @@ export default function NomencladorAdmin() {
   const qc = useQueryClient();
   const archivo = useRef<HTMLInputElement>(null);
   const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
+  const [vigenciaDesde, setVigenciaDesde] = useState('');
+  const [fuente, setFuente] = useState('');
   const [vista, setVista] = useState<VistaPrevia>();
   const [msg, setMsg] = useState<{ tipo: 'error' | 'exito'; t: string[] }>();
   const [ocupado, setOcupado] = useState(false);
@@ -46,7 +49,10 @@ export default function NomencladorAdmin() {
   };
   const aplicar = async () => {
     const fd = formulario();
-    if (!fd) return;
+    if (!fd || !vista) return;
+    fd.append('vistaId',vista.vistaId);
+    fd.append('fuente',fuente);
+    fd.append('vigenciaDesde', vigenciaDesde);
     setOcupado(true);
     try {
       const r = (await api.post<{ variantes: number; reglasCreadas: number; desactivadas: number }>('/nomenclador/importar', fd)).data;
@@ -65,9 +71,9 @@ export default function NomencladorAdmin() {
       <Encabezado titulo="Nomenclador de licencias" subtitulo={data?.regimen?.nombre ?? 'Ley 647-E — Estatuto del Docente (Chaco)'} />
       {msg && <div className="mb-4"><Alerta tipo={msg.tipo} mensajes={msg.t} /></div>}
       {gestiona && (
-        <Tarjeta titulo="Importar el Excel oficial" className="mb-6">
+        <Tarjeta titulo="Importar nomenclador" className="mb-6">
           <div className="flex flex-wrap items-end gap-3">
-            <Campo etiqueta="Archivo .xlsx">{(i) => <Input id={i} ref={archivo} type="file" accept=".xlsx" />}</Campo>
+            <Campo etiqueta="Archivo .xlsx">{(i) => <Input id={i} ref={archivo} onChange={()=>{ setVista(undefined);setFuente('');setVigenciaDesde(''); }} type="file" accept=".xlsx" />}</Campo>
             <Boton variante="secundario" cargando={ocupado} onClick={previsualizar}><Upload className="size-4" /> Ver diferencias</Boton>
           </div>
           {vista && (
@@ -86,9 +92,13 @@ export default function NomencladorAdmin() {
                   <ul className="mt-2 list-disc pl-5 text-xs text-slate-600">{vista.avisos.map((a, i) => <li key={i}>{a.codigo ?? `${a.hoja} fila ${a.fila}`}: {a.mensaje}</li>)}</ul>
                 </details>
               )}
+              {!!vista.variantesNuevas.length && <p>Códigos nuevos · {vista.variantesNuevas.join(', ')}</p>}
+              <Campo etiqueta="Fuente cotejada y versión">{id=><Input id={id} value={fuente} maxLength={200} onChange={e=>setFuente(e.target.value)}/>}</Campo>
+              <Campo etiqueta="Vigencia de la fuente para altas nuevas">{id=><Input id={id} type="date" value={vigenciaDesde} onChange={e=>setVigenciaDesde(e.target.value)}/>}</Campo>
+              <p>La importación modifica el nomenclador. Cada referencia IL requiere además acreditación y activación.</p>
               <div className="flex justify-end gap-2">
                 <Boton variante="secundario" onClick={() => setVista(undefined)}>Cancelar</Boton>
-                <Boton cargando={ocupado} disabled={!!vista.errores.length} onClick={aplicar}>Aplicar</Boton>
+                <Boton cargando={ocupado} disabled={!!vista.errores.length || !vigenciaDesde || fuente.trim().length<5} onClick={aplicar}>Aprobar y aplicar</Boton>
               </div>
             </div>
           )}

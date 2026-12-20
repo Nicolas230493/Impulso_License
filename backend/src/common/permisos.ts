@@ -34,7 +34,11 @@ export const PERMISOS = {
   CIERRES_CERRAR: { codigo: 'cierres.cerrar', modulo: 'cierres', descripcion: 'Cerrar o recerrar un mes con resumen consolidado' },
   CIERRES_REABRIR: { codigo: 'cierres.reabrir', modulo: 'cierres', descripcion: 'Reabrir un mes cerrado con motivo e instrumento' },
   DOCUMENTOS_EMITIR: { codigo: 'documentos.emitir', modulo: 'documentos', descripcion: 'Emitir, rectificar y anular documentos oficiales con folio' },
-  DOCUMENTOS_CATALOGO: { codigo: 'documentos.catalogo', modulo: 'documentos', descripcion: 'Acreditar artículos del catálogo IL con su fuente normativa' },
+  DOCUMENTOS_PREPARAR: { codigo: 'documentos.preparar', modulo: 'documentos', descripcion: 'Preparar fuentes y versiones documentales' },
+  DOCUMENTOS_REVISAR: { codigo: 'documentos.revisar', modulo: 'documentos', descripcion: 'Revisar fuentes y versiones documentales' },
+  DOCUMENTOS_ACREDITAR: { codigo: 'documentos.acreditar', modulo: 'documentos', descripcion: 'Acreditar fuentes y versiones documentales' },
+  DOCUMENTOS_ACTIVAR: { codigo: 'documentos.activar', modulo: 'documentos', descripcion: 'Activar fuentes y versiones documentales' },
+  DOCUMENTOS_CATALOGO: { codigo: 'documentos.catalogo', modulo: 'documentos', descripcion: 'Consultar referencias del catálogo IL' },
   IMPORTACION_APLICAR: { codigo: 'importacion.aplicar', modulo: 'importacion', descripcion: 'Aplicar un plan de importación aprobado' },
   IMPORTACION_COMPENSAR: { codigo: 'importacion.compensar', modulo: 'importacion', descripcion: 'Compensar una aplicación de importación con motivo' },
   DATOS_SENSIBLES_VER: { codigo: 'datos_sensibles.ver', modulo: 'docentes', descripcion: 'Acceder a documentación médica y datos sensibles de terceros' },
@@ -44,3 +48,7 @@ export type CodigoPermiso = (typeof PERMISOS)[keyof typeof PERMISOS]['codigo'];
 export const P = Object.fromEntries(Object.entries(PERMISOS).map(([k, v]) => [k, v.codigo])) as {
   [K in keyof typeof PERMISOS]: (typeof PERMISOS)[K]['codigo'];
 };
+
+// El alta inicial de un administrador no designa autoridades institucionales.
+export const permisosIniciales = Object.values(P).filter(c =>
+  !([P.DOCUMENTOS_PREPARAR, P.DOCUMENTOS_REVISAR, P.DOCUMENTOS_ACREDITAR, P.DOCUMENTOS_ACTIVAR] as string[]).includes(c));

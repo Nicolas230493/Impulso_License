@@ -29,7 +29,13 @@ export const P = {
   CIERRES_CERRAR: 'cierres.cerrar',
   CIERRES_REABRIR: 'cierres.reabrir',
   DOCUMENTOS_EMITIR: 'documentos.emitir',
+  DOCUMENTOS_PREPARAR: 'documentos.preparar',
+  DOCUMENTOS_REVISAR: 'documentos.revisar',
+  DOCUMENTOS_ACREDITAR: 'documentos.acreditar',
+  DOCUMENTOS_ACTIVAR: 'documentos.activar',
   DOCUMENTOS_CATALOGO: 'documentos.catalogo',
   IMPORTACION_APLICAR: 'importacion.aplicar',
   IMPORTACION_COMPENSAR: 'importacion.compensar',
 } as const;
+
+export const permisosDocumentales = [P.DOCUMENTOS_PREPARAR, P.DOCUMENTOS_REVISAR, P.DOCUMENTOS_ACREDITAR, P.DOCUMENTOS_ACTIVAR, P.DOCUMENTOS_CATALOGO];

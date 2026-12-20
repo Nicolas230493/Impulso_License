@@ -132,8 +132,9 @@ export async function parsearNomenclador(archivo: Buffer): Promise<Nomenclador> 
         errores.push({ hoja: ws.name, fila: nFila, mensaje: `Código inválido: "${c(2)}.${c(3)}.${c(4)}"` });
         return;
       }
-      const codigoMotivo = `${agr}.${mot}`;
-      const codigo = `${codigoMotivo}.${vari}`;
+      // La agrupación y el número se usan para clasificar. El identificador conserva el texto del Excel.
+      const codigoMotivo = `${c(2)}.${c(3)}`;
+      const codigo = `${codigoMotivo}.${c(4) || '0'}`;
       const nombre = c(1);
       if (vistos.has(codigo)) {
         errores.push({ hoja: ws.name, fila: nFila, codigo, mensaje: `Código repetido (también en ${vistos.get(codigo)})` });
@@ -166,6 +167,8 @@ export async function parsearNomenclador(archivo: Buffer): Promise<Nomenclador> 
       });
     });
   }
+  if (!variantes.length && !errores.length)
+    errores.push({hoja:wb.worksheets[0]?.name ?? 'Libro',fila:2,mensaje:'No hay códigos para importar'});
   for (const v of variantes) {
     if (!reglaBase({ codigo: v.codigo, revistas: v.revistas as Revista[], pctHaberes: v.pctHaberes }))
       avisos.push({ hoja: v.hoja, fila: v.fila, codigo: v.codigo, mensaje: 'Sin regla inicial: completar la regla antes de usar esta variante' });
@@ -220,6 +223,9 @@ export async function cargarActual(tx: Cliente, regimenId: string) {
 
 export async function aplicarNomenclador(tx: Cliente, regimenId: string, nuevo: Nomenclador, opciones: { usuarioId?: string; vigenciaDesde: Date }) {
   if (nuevo.errores.length) throw new Error(`El archivo tiene ${nuevo.errores.length} error(es); corríjalos antes de aplicar`);
+  // Las acreditaciones y las emisiones toman el mismo bloqueo institucional.
+  await tx.$queryRaw`SELECT i.id FROM instituciones i JOIN regimenes_licencias r ON r.institucion_id=i.id
+    WHERE r.id=${regimenId} FOR UPDATE OF i`;
   const idMotivo = new Map<string, string>();
   for (const m of nuevo.motivos) {
     const r = await tx.motivoLicencia.upsert({
@@ -247,7 +253,7 @@ export async function aplicarNomenclador(tx: Cliente, regimenId: string, nuevo: 
       if (base) {
         const definicion = parsearRegla(base); // valida antes de guardar
         await tx.reglaVariante.create({
-          data: { varianteId: variante.id, version: 1, vigenciaDesde: opciones.vigenciaDesde, definicion: definicion as unknown as Prisma.InputJsonValue, nota: 'Regla inicial del nomenclador 2026', creadaPorId: opciones.usuarioId },
+          data: { varianteId: variante.id, version: 1, vigenciaDesde: opciones.vigenciaDesde, definicion: definicion as unknown as Prisma.InputJsonValue, nota: 'Regla inicial del nomenclador', creadaPorId: opciones.usuarioId },
         });
         reglasCreadas++;
       }
@@ -271,10 +277,9 @@ export async function aplicarNomenclador(tx: Cliente, regimenId: string, nuevo: 
       conGoceHaberes: variantesM.some((v) => (v.pctHaberes ?? 0) > 0),
       autoridadCompetente: variantesM[0]?.otorgaTexto ?? null,
       sensible: reglas.some((r) => r.sensible || r.reservada),
-      vigenteDesde: opciones.vigenciaDesde,
       activo: m.agrupacion <= 3,
     };
-    await tx.tipoLicencia.upsert({ where: { motivoId: idMotivo.get(m.codigo)! }, create: { ...datos, regimenId, motivoId: idMotivo.get(m.codigo)! }, update: datos });
+    await tx.tipoLicencia.upsert({ where: { motivoId: idMotivo.get(m.codigo)! }, create: { ...datos, vigenteDesde: opciones.vigenciaDesde, regimenId, motivoId: idMotivo.get(m.codigo)! }, update: datos });
   }
 
   const codigos = nuevo.variantes.map((v) => v.codigo);

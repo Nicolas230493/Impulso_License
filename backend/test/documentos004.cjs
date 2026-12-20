@@ -1,6 +1,7 @@
 // SPEC-004 · Documentación oficial. Datos 100 % sintéticos en una institución propia de la prueba: nombres, DNI,
 // artículos y fuentes son inventados (no son normativa ni docentes reales). Los meses usados ya terminaron.
 // Uso: node test/documentos004.cjs [--upgrade|--muestras]. --muestras (o SALIDA_004=<dir>) guarda los PDF/XLSX para revisarlos a ojo.
+const {prepararPrueba,evidencia}=require('./acreditacion004b.cjs');
 const assert=require('node:assert/strict');
 const {randomUUID,createHash}=require('node:crypto');
 const fs=require('node:fs');
@@ -72,10 +73,10 @@ async function casos(app,db){
     parsearRegla(def);
     const m=await db.motivoLicencia.create({data:{regimenId:regimen.id,agrupacion,numero:+codigo.split('.')[1],codigo,nombre:'Motivo sintético '+codigo,planillaIL:agrupacion===1?'IL1':'IL2'}});
     const v=await db.varianteLicencia.create({data:{motivoId:m.id,numero:1,codigo:codigo+'.1',autoridad:'DIRECTOR',encuadreLegal,revistas:['TITULAR','INTERINO']}});
-    await db.reglaVariante.create({data:{varianteId:v.id,version:1,vigenciaDesde:dia('2020-01-01'),definicion:def}});
+    const reglaVersion=await db.reglaVariante.create({data:{varianteId:v.id,version:1,vigenciaDesde:dia('2020-01-01'),definicion:def}});
     await db.tipoLicencia.create({data:{regimenId:regimen.id,codigo:'M'+codigo,nombre:'Motivo sintético '+codigo,categoria:'ADMINISTRATIVA',
       formaComputo:'DIAS_CORRIDOS',motivoId:m.id,vigenteDesde:dia('2020-01-01'),documentacionRequerida:[]}});
-    return {m,v};
+    return {m,v,reglaId:reglaVersion.id};
   };
   const IL2=await motivo('2.1',2,'310-A',regla()),IL1=await motivo('1.1',1,'298-A',regla({planillaIL:'IL1'}));
   const designar=async(docenteId,cargo,extra={})=>{
@@ -129,18 +130,42 @@ async function casos(app,db){
   console.log('D20 OK');
 
   // ── D03 · el artículo registrado se contrasta con el catálogo acreditado (independiente del nomenclador).
-  const mal=await em.acreditar(a,{planilla:'IL2',codigo:'2.1.1',articulo:'999',vigenciaDesde:'2026-01-01',fuente:'Fuente sintética A (prueba)'});
+  const {servicio,decidir,activar,revisor}=await prepararPrueba(app,db,a);
+  const articulo=(tipo,articulo,extra={})=>evidencia(tipo,{codigo:tipo==='IL2'?'2.1.1':'1.1.1',
+    reglaId:tipo==='IL2'?IL2.reglaId:IL1.reglaId,escalafon:'DOCENTE',articulo,...extra});
+  const propuesta=articulo('IL2','999',{referencia:'Fuente sintética A (prueba)',hasta:'2026-12-31'});
+  assert.equal(ene.puerta.habilitada,false);
+  await rechaza(em.emitirConstancia(a,d1.id,'2026-12-01','2026-12-01',{clave:randomUUID()}),409,/plantilla/);
+  await rechaza(servicio.preparar(a,{...propuesta,desde:undefined}),400);
+  await rechaza(servicio.preparar(a,{...propuesta,autoridad:' '}),400);
+  await rechaza(servicio.preparar(a,{...propuesta,tipo:'IL1'}),400);
+  await rechaza(servicio.preparar(a,{...propuesta,codigo:'2.99.1'}),400);
+  await rechaza(servicio.preparar(a,{...propuesta,desde:'2018-01-01'}),400);
+  assert.equal(await db.revisionDocumental.count({where:{institucionId:inst.id}}),0);
+  const pendiente=await servicio.preparar(a,propuesta);
+  await rechaza(decidir(pendiente,'ACTIVA'),409);
+  const revisada=await decidir(pendiente,'REVISADA');
+  await rechaza(servicio.decidir(revisor,revisada.id,{estado:'ACREDITADA',fundamento:'Sin permiso'}),403);
+  await rechaza(servicio.decidir({...a,usuarioId:revisor.usuarioId},revisada.id,{estado:'ACREDITADA',fundamento:'Mismo revisor'}),403);
+  await rechaza(decidir(revisada,'ACREDITADA',{fundamento:' '}),400);
+  assert.equal(await db.revisionDocumental.count({where:{institucionId:inst.id}}),2);
+  await decidir(revisada,'OBSERVADA');
+  const mal=await activar(propuesta);
+  await protegida(db.revisionDocumental.delete({where:{id:mal.id}}));
+  await rechaza(decidir(revisada,'ACREDITADA'),409);
   ene=await docs.il(a,'IL2',2026,1);
   const h1=porSolicitud(ene,L1)[0].hallazgos.filter(h=>h.nivel==='BLOQUEANTE');
   assert.deepEqual(h1.map(h=>h.campo),['articulo']); assert.match(h1[0].mensaje,/310 A.*999.*Fuente sintética A/);
-  await rechaza(em.acreditar(a,{planilla:'IL2',codigo:'2.1.1',articulo:'310 A',vigenciaDesde:'2026-01-02',fuente:'Fuente sintética B (prueba)'}),409);
-  await rechaza(em.acreditar(a,{planilla:'IL1',codigo:'2.1.1',articulo:'310',vigenciaDesde:'2026-01-02',fuente:'Fuente sintética'}),400);
-  await rechaza(em.acreditar(a,{planilla:'IL2',codigo:'2.99.1',articulo:'310',vigenciaDesde:'2026-01-02',fuente:'Fuente sintética'}),400);
-  await em.cerrarVigencia(a,mal.id,'2026-01-01');
-  await protegida(db.articuloIL.update({where:{id:mal.id},data:{articulo:'310 A'}}));
-  await protegida(db.articuloIL.delete({where:{id:mal.id}}));
-  await em.acreditar(a,{planilla:'IL2',codigo:'2.1.1',articulo:'310 A',vigenciaDesde:'2026-01-02',fuente:'Fuente sintética B (prueba)'});
-  await em.acreditar(a,{planilla:'IL1',codigo:'1.1.1',articulo:'298 A',vigenciaDesde:'2026-01-01',fuente:'Fuente sintética C (prueba)'});
+  await rechaza(servicio.preparar(a,articulo('IL2','310 A',{desde:'2026-01-02'})),409);
+  await decidir(mal,'SUSTITUIDA',{hasta:'2026-01-01'});
+  await protegida(db.articuloIL.update({where:{id:mal.articuloId},data:{articulo:'310 A'}}));
+  await protegida(db.articuloIL.delete({where:{id:mal.articuloId}}));
+  const buena=await activar(articulo('IL2','310 A',{desde:'2026-01-02'}));
+  await activar(articulo('IL2','310 A',{escalafon:'NO_DOCENTE'}));
+  const refIL1=await activar(articulo('IL1','298 A'));
+  for(const tipo of ['IL1','IL2','CONSTANCIA']) await activar(evidencia(tipo,{desde:'2025-01-01'}));
+  await rechaza(activar(evidencia('IL2')),409);
+  console.log('D4B-01..06 OK');
   console.log('D03 OK');
 
   // ── D04, D06, D08 · estados por fila.
@@ -189,6 +214,11 @@ async function casos(app,db){
   await rechaza(em.emitirIL(a,'IL2',2026,1,{clave:clave()}),409,/observada/);
   await db.docente.update({where:{id:d4.id},data:{sexo:'M'}});
   const e1=await em.emitirIL(a,'IL2',2026,1,{clave:clave()});
+  assert.equal(e1.snapshot.acreditacion.muestra,true);
+  assert.equal(e1.snapshot.acreditacion.habilitada,false);
+  assert.equal(e1.snapshot.candidatas[0].referencia.revisionId,buena.id);
+  assert.equal(e1.snapshot.cierre.huella.length,64);
+  assert.equal(await db.secuenciaDocumento.count({where:{institucionId:inst.id,tipo:'EMISION_IL2'}}),0);
   assert.equal(e1.estado,'LISTO'); assert.equal(e1.folio,1); assert.equal(e1.cierreRevision,1);
   assert.equal(e1.snapshot.filas.length,4); assert.equal(e1.snapshot.conteos.excluidas,0);
   assert.ok(!JSON.stringify(e1.snapshot).includes('Texto privado'),'el snapshot no lleva el motivo en texto');
@@ -196,12 +226,20 @@ async function casos(app,db){
 
   // ── D09 · simultaneidad: misma clave → mismo documento; otra clave del mismo período → una sola vigente.
   const k=clave();
-  const r=await Promise.allSettled([em.emitirIL(a,'IL1',2026,1,{clave:k}),em.emitirIL(a,'IL1',2026,1,{clave:k}),em.emitirIL(a,'IL1',2026,1,{clave:clave()})]);
+  // D4B-25: la sustitución concurrente conserva enero y no puede mezclar revisiones.
+  const [sustituida,r]=await Promise.all([decidir(refIL1,'SUSTITUIDA',{hasta:'2026-01-31'}),Promise.allSettled([em.emitirIL(a,'IL1',2026,1,{clave:k}),em.emitirIL(a,'IL1',2026,1,{clave:k}),em.emitirIL(a,'IL1',2026,1,{clave:clave()})])]);
   const ok=r.filter(x=>x.status==='fulfilled').map(x=>x.value.id);
   assert.equal(await db.documentoEmitido.count({where:{institucionId:inst.id,tipo:'IL1'}}),1);
   assert.ok(ok.length>=1 && new Set(ok).size===1,JSON.stringify(r.map(x=>x.status)));
   r.filter(x=>x.status==='rejected').forEach(x=>assert.equal(x.reason.status,409));
   // La clave ganadora (cualquiera de las dos) no se reutiliza para otro pedido.
+  const anterior=await em.detalle(a,ok[0]);
+  const ids=new Set(anterior.snapshot.candidatas.map(c=>c.referencia.revisionId));
+  assert.equal(ids.size,1);
+  assert([refIL1.id,sustituida.id].includes([...ids][0]));
+  await activar(articulo('IL1','298 B',{desde:'2026-02-01'}));
+  assert.deepEqual((await em.detalle(a,ok[0])).snapshot,anterior.snapshot);
+  assert.equal((await em.detalle(a,ok[0])).huella,anterior.huella);
   const ganadora=(await db.documentoEmitido.findUniqueOrThrow({where:{id:ok[0]}})).clave;
   await rechaza(em.emitirIL(a,'IL1',2026,2,{clave:ganadora}),409,/otra emisión/);
   const rc=await Promise.all([1,2,3,4].map(()=>em.emitirConstancia(a,d1.id,'2026-12-01','2026-12-01',{clave:clave()})));
@@ -218,7 +256,8 @@ async function casos(app,db){
   assert.equal(await db.accesoDocumento.count({where:{documentoId:e1.id,verificado:true}}),1);
   guardar('IL-02-enero-folio-1.pdf',bajada.buffer);
   guardar('IL-01-enero.pdf',(await em.descargar(a,ok[0])).buffer);
-  guardar('constancia-folio-1.pdf',(await em.descargar(a,rc[0].id)).buffer);
+  // El orden de las promesas concurrentes no determina el folio reservado.
+  guardar('constancia-folio-1.pdf',(await em.descargar(a,rc.find(x=>x.folio===1).id)).buffer);
   // Archivo alterado en disco: la descarga falla y el intento queda registrado como no verificado.
   const ruta=path.join(process.env.STORAGE_DIR??'./storage',arch.ruta);
   const original=fs.readFileSync(ruta);
@@ -265,7 +304,7 @@ async function casos(app,db){
   await protegida(db.documentoEmitido.update({where:{id:e1.id},data:{folio:99}}));
   await protegida(db.documentoEmitido.delete({where:{id:e1.id}}));
   await protegida(db.archivo.update({where:{id:arch.id},data:{sha256:'0'.repeat(64)}}));
-  await protegida(db.secuenciaDocumento.update({where:{institucionId_tipo_anio:{institucionId:inst.id,tipo:'EMISION_IL2',anio:2026}},data:{ultimo:1}}));
+  await protegida(db.secuenciaDocumento.update({where:{institucionId_tipo_anio:{institucionId:inst.id,tipo:'EMISION_MUESTRA_IL2',anio:2026}},data:{ultimo:1}}));
   // Anulación con motivo: conserva todo y se informa al descargar.
   await rechaza(em.anular(a,e2.id,''),400);
   const anulado=await em.anular(a,e2.id,'Anulación sintética de prueba');
@@ -302,7 +341,9 @@ async function casos(app,db){
   await rechaza(em.descargar({...a,institucionId:otro.institucionId,usuarioId:otro.id},e1.id),404);
   await rechaza(archivos.abrir(a,arch.id),403);
   await rechaza(em.emitirIL({...a,permisos:[P.REPORTES_VER]},'IL1',2026,1,{clave:clave()}),403);
-  await rechaza(em.acreditar({...a,permisos:[P.DOCUMENTOS_EMITIR]},{planilla:'IL2',codigo:'2.1.1',articulo:'1',vigenciaDesde:'2027-01-01',fuente:'Sin permiso'}),403);
+  await rechaza(servicio.preparar({...a,permisos:[P.DOCUMENTOS_EMITIR]},propuesta),403);
+  await rechaza(servicio.decidir({...a,institucionId:otro.institucionId,usuarioId:otro.id},buena.id,{estado:'SUSTITUIDA',fundamento:'Otro ámbito'}),404);
+  await rechaza(em.controlConstancia({...a,institucionId:otro.institucionId,usuarioId:otro.id},d1.id),404);
   console.log('D16 OK');
 
   // ── D12 · planilla mensual: totales conciliados con las franjas; pendientes no se convierten en ausencias.
@@ -310,10 +351,12 @@ async function casos(app,db){
   await cargos.crearDesignacion(a,{docenteId:d6.id,cargoId:cargoDoc.id,sedeId:sede.id,situacionRevista:'TITULAR',fechaDesde:'2026-05-01',
     fechaHasta:'2026-05-31',horarios:[{diaSemana:1,horaDesde:'08:00',horaHasta:'09:00'}]});
   const planilla=await docs.planillaMensual(a,2026,5);
+  guardar('planilla-personal.pdf',(await docs.planillaPersonal(a,d6.id,2026)).buffer);
   guardar('planilla-mensual-mayo.xlsx',planilla.buffer);
   const wb=new ExcelJS.Workbook(); await wb.xlsx.load(planilla.buffer);
   const celdas=[];
   wb.eachSheet(ws=>ws.eachRow(row=>row.eachCell(c=>celdas.push(c))));
+  wb.eachSheet(ws=>assert.match(ws.getCell('A1').text,/MUESTRA .* NO OFICIAL/));
   assert.equal(celdas.filter(c=>c.type===ExcelJS.ValueType.Formula).length,0,'sin fórmulas');
   const nombre=celdas.find(c=>String(c.value).startsWith('=HYPERLINK'));
   assert.equal(nombre.value,'=HYPERLINK("http://x.invalid","y"), +Prueba @fórmula'); assert.equal(nombre.type,ExcelJS.ValueType.String); assert.equal(nombre.numFmt,'@');
@@ -333,14 +376,43 @@ async function casos(app,db){
     apellidoNombre:i%5?`Apellido${i} Compuesto-Largo de los Santos Ñúñez, Nombre${i} «Ü» & <b>`:`Docente ${i}, con nombre muy largo que obliga a partir el texto en varias líneas sin cortar`,
     codigoCargo:i%4?'901':'',descripcionCargo:i%2?'12 Hs. Cát.':'Bedel sintético (no docente)',revista:'T',codigoLicencia:'2.1.1',articulo:'310 A',sancion:'',
     instrumento:i%6?'D 0'+i+'/26':'R 1234/26',desde:'02/01/26',hasta:i%7?'05/01/26':'continua',establecimientoHasta:''}));
-  const muestra=await generarPdf({titulo:'Muestra sintética IL-02',layout:'landscape',margin:28,fecha:dia('2026-12-01')},doc=>dibujarIL(doc,
+  const muestra=await generarPdf({titulo:'Muestra sintética IL-02',muestra:true,layout:'landscape',margin:28,fecha:dia('2026-12-01')},doc=>dibujarIL(doc,
     {planilla:'IL2',titulo:'IL-02 · Informe mensual de licencias, permisos, inasistencias y sanciones',periodo:'01/2026',
       institucion:{nombre:'Instituto Sintético con un nombre institucional extenso para probar el encabezado',cuof:null,cue:null,tituloAutoridad:'Rector/a',nombreAutoridad:null},filas},
-    {borrador:false,folio:12,anio:2026,plantilla:'il-v2',huella:'f'.repeat(64)}));
+    {borrador:false,folio:12,anio:2026,plantilla:'il-v3',huella:'f'.repeat(64)}));
   guardar('IL-02-muestra-37-filas.pdf',muestra);
   assert.ok(muestra.length>10000);
   if(salida) fs.writeFileSync(path.join(salida,'snapshot-IL-02-enero.json'),JSON.stringify(e1.snapshot,null,1));
   console.log('D13 D14 muestras OK');
+
+  // D4B-07/25/27. La importación exige la revisión exacta del operador. No acredita el catálogo.
+  const {NomencladorService}=require('../dist/modules/nomenclador/nomenclador.service');
+  const nom=app.get(NomencladorService);
+  const libro=new ExcelJS.Workbook(), hoja=libro.addWorksheet('Sintética');
+  hoja.addRow(['Ensayo']);
+  hoja.addRow(['Denominación','','','','','Revista']);
+  hoja.addRow(['Sintético','2','01','01','310-A','Titular','100%','Director']);
+  const archivo={buffer:Buffer.from(await libro.xlsx.writeBuffer())};
+  const vista=await nom.vistaPrevia(a,archivo);
+  assert.deepEqual(vista.variantesNuevas,['2.01.01']);
+  const dto={vistaId:vista.vistaId,fuente:'Acta ficticia de laboratorio',vigenciaDesde:'2026-03-17'};
+  await rechaza(nom.aplicar(a,archivo,{...dto,vigenciaDesde:undefined}),400);
+  await rechaza(nom.aplicar(a,archivo,{...dto,fuente:''}),400);
+  await rechaza(nom.aplicar(a,archivo,{...dto,vistaId:randomUUID()}),409);
+  hoja.getCell('E3').value='999';
+  await rechaza(nom.aplicar(a,{buffer:Buffer.from(await libro.xlsx.writeBuffer())},dto),409);
+  const previas=await db.revisionDocumental.count({where:{institucionId:inst.id}});
+  const movimientos=await db.movimientoSaldoLicencia.count({where:{institucionId:inst.id}});
+  const alta=await nom.aplicar(a,archivo,dto);
+  assert.equal((await db.regimenLicencia.findUniqueOrThrow({where:{id:alta.regimenId}})).vigenteDesde.toISOString().slice(0,10),dto.vigenciaDesde);
+  assert.equal(await db.revisionDocumental.count({where:{institucionId:inst.id}}),previas);
+  assert.equal(await db.movimientoSaldoLicencia.count({where:{institucionId:inst.id}}),movimientos);
+  await db.varianteLicencia.update({where:{id:IL2.v.id},data:{revistas:['TITULAR']}});
+  const obsoleto=await docs.il(a,'IL2',2026,1);
+  assert.equal(obsoleto.conteos.excluidas,4);
+  assert.equal((await em.detalle(a,e1.id)).huella,e1.huella);
+  assert.equal(sha((await em.descargar(a,e1.id)).buffer),arch.sha256);
+  console.log('Importación y fuentes obsoletas OK');
 }
 
 prueba().then(()=>{console.log('SPEC-004 documentos: todo OK');process.exit(0);},e=>{console.error(e);process.exit(1);});

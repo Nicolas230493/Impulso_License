@@ -15,7 +15,7 @@ import { accesoCompleto, ETIQUETA_TIPO_RESERVADO } from '../../../common/sensiti
 import { blindarHoja, NOMBRE_APP, PIE_INFORMES } from '../../reportes/exportar';
 import { formatoArticulo, letraRevista, numeroRRHH, SIGLAS_LICENCIA } from '../normalizacion';
 import { construirIL, InformeIL, PlanillaIL } from './il';
-import { ColumnaTabla, dm, dmy, enLetras, fechaLarga, generarPdf, MESES, tabla } from './pdf';
+import { altoFila, MARCA_MUESTRA, ColumnaTabla, dm, dmy, enLetras, fechaLarga, generarPdf, MESES, tabla } from './pdf';
 import { ConstanciaServiciosDto, InformeDocenteDto, NotaElevacionDto } from '../secretaria.dto';
 
 const OTORGADAS: EstadoSolicitud[] = ['AUTORIZADA', 'FINALIZADA', 'INTERRUMPIDA', 'CANCELADA_CESE'];
@@ -74,7 +74,7 @@ export class DocumentosService {
    */
   async ilPdf(a: Actor, planilla: PlanillaIL, anio: number, mes: number) {
     const inf = await this.il(a, planilla, anio, mes);
-    const buffer = await generarPdf({ titulo: inf.titulo, layout: 'landscape', margin: 28 }, (doc) => dibujarIL(doc, inf, { borrador: true }));
+    const buffer = await generarPdf({ titulo: inf.titulo, muestra: inf.puerta.muestra, layout: 'landscape', margin: 28 }, (doc) => dibujarIL(doc, inf, { borrador: true }));
     return { nombre: `${planilla === 'IL1' ? 'IL-01' : 'IL-02'}-${anio}-${String(mes).padStart(2, '0')}-BORRADOR.pdf`, buffer };
   }
 
@@ -128,15 +128,16 @@ export class DocumentosService {
     const wb = new ExcelJS.Workbook();
     wb.creator = NOMBRE_APP;
     const ws = wb.addWorksheet(`${MESES[mes - 1].toUpperCase()} ${anio}`.slice(0, 31), { pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    const marca = process.env.NODE_ENV === 'test' ? MARCA_MUESTRA : 'BORRADOR INTERNO · NO OFICIAL';
     const encabezado = [
-      [inst.nombre + " · BORRADOR INTERNO · Cómputos institucionales pendientes"],
+      [marca + ' · ' + inst.nombre + ' · Cómputos institucionales pendientes'],
       [`CUE: ${inst.cue ?? ''}`, '', `CUOF: ${inst.cuof ?? ''}`, '', `Región: ${inst.region ?? ''}`],
       [`Mes: ${MESES[mes - 1]} ${anio}`, '', `Hábiles generales: ${habiles} · CL informado: ${calendario?.diasClase??"—"}`],
       [feriados.length ? `Feriados y asuetos: ${feriados.map((f) => `${dm(f.fecha)} ${f.descripcion}`).join('; ')}` : 'Feriados y asuetos: —'],
     ];
     encabezado.forEach((f, i) => { const r = ws.addRow(f); if (i === 0) r.font = { bold: true, size: 13 }; });
     const COLS = ['Nombre y apellido', 'DNI', 'Cant. Cargo', 'Sit. Rev.', 'Disposición', 'Unidad Curricular', 'Año', 'Carrera', 'Franjas', 'Días licencias y permisos', 'Total días licencia', 'Inas. otras causas', 'Inas. justif.', 'Paro', 'Inasistencias', 'Observaciones'];
-    const ANCHOS = [28, 11, 7, 6, 18, 28, 6, 8, 6, 30, 8, 18, 18, 6, 18, 20];
+    const ANCHOS = [30, 12, 9, 8, 18, 28, 6, 10, 10, 30, 10, 18, 18, 8, 18, 20];
     const resumenes = new Map<string, ReturnType<typeof totales>>();
     const listado = (titulo: string, filtro: (d: (typeof designaciones)[number]) => boolean) => {
       ws.addRow([]);
@@ -193,6 +194,7 @@ export class DocumentosService {
     // aparte sobre todas las franjas propias del mes y debe coincidir. Pendientes y conflictos nunca se cuentan como ausentes.
     const wc = wb.addWorksheet('Conciliación');
     const CAMPOS = ['programadas', 'registradas', 'presentes', 'ausentes', 'justificadas', 'licencias', 'paros', 'pendientes', 'conflictos'] as const;
+    wc.addRow([marca]).font = { bold: true };
     wc.addRow(['Docente', 'DNI', 'Designación', ...CAMPOS.map((c) => c[0].toUpperCase() + c.slice(1))]).font = { bold: true };
     const suma = Object.fromEntries(CAMPOS.map((c) => [c, 0])) as Record<(typeof CAMPOS)[number], number>;
     for (const d of filasHistoricas) {
@@ -207,16 +209,18 @@ export class DocumentosService {
     const conciliado = CAMPOS.every((c) => suma[c] === global[c]);
     wc.addRow([conciliado ? 'Conciliado: sí' : 'Conciliado: NO · revisar antes de usar']).font = { bold: true, color: { argb: conciliado ? 'FF166534' : 'FFB91C1C' } };
     wc.addRow(['Las horas cátedra no se convierten en días. Las franjas pendientes o en conflicto no se cuentan como ausencias.']);
-    [34, 12, 38, ...CAMPOS.map(() => 12)].forEach((w, i) => { wc.getColumn(i + 1).width = w; });
+    [34, 12, 38, ...CAMPOS.map(() => 16)].forEach((w, i) => { wc.getColumn(i + 1).width = w; });
+    wc.getColumn(1).alignment = { wrapText: true, vertical:'top' };
+    wc.pageSetup = { orientation:'landscape', fitToPage:true, fitToWidth:1, fitToHeight:0 };
     blindarHoja(wc);
     return { nombre: `planilla-mensual-${anio}-${String(mes).padStart(2, '0')}.xlsx`, buffer: Buffer.from(await wb.xlsx.writeBuffer()) };
   }
 
   // ─────────── Planilla de asistencia personal anual ───────────
 
-  private async docenteVisible(a: Actor, docenteId: string) {
+  private async docenteVisible(a: Actor, docenteId: string, db: Prisma.TransactionClient = this.prisma) {
     if (!tienePermiso(a, P.DOCENTES_VER) && a.docenteId !== docenteId) throw new ForbiddenException('Solo puede consultar su propio legajo');
-    const d = await this.prisma.docente.findFirst({ where: { id: docenteId, institucionId: a.institucionId } });
+    const d = await db.docente.findFirst({ where: { id: docenteId, institucionId: a.institucionId } });
     if (!d) throw new NotFoundException('Docente no encontrado');
     return d;
   }
@@ -251,7 +255,7 @@ export class DocumentosService {
     });
     const franjas=await proyectarObligaciones(this.prisma,a.institucionId,desde,hasta,{docenteId});
     const cal = new Map(calendario.map((c) => [c.mes, c]));
-    const buffer = await generarPdf({ titulo: `Planilla de asistencia ${anio}`, layout: 'landscape', margin: 28 }, (doc) => {
+    const buffer = await generarPdf({ titulo: `Planilla de asistencia ${anio}`, muestra: process.env.NODE_ENV === 'test', layout: 'landscape', margin: 28 }, (doc) => {
       filasHistoricas.forEach((g, i) => {
         if (i) doc.addPage();
         doc.font('Helvetica-Bold').fontSize(11).text(inst.nombre, { align: 'center' });
@@ -267,11 +271,13 @@ export class DocumentosService {
           { titulo: 'Paros', ancho: 30, alinear: 'center' }, { titulo: 'Asuetos/Feriados', ancho: 92 }, { titulo: 'Firma del profesor', ancho: 120 },
         ];
         const tot = { cl: 0, oc: 0, asis: 0, paros: 0 };
+        let calendarioCompleto = true;
         const filas: string[][] = [];
         for (let mes = 2; mes <= 12; mes++) {
           const ini = inicioDeMes(anio, mes), fin = finDeMes(anio, mes);
           if (!g.periodos.some(p=>cruza(p,ini,fin))) continue;
           const c = cal.get(mes);
+          if (!c) calendarioCompleto = false;
           const obligaciones=franjas.filter(x=>x.designacionId===g.id && new Date(x.fecha)>=ini && new Date(x.fecha)<=fin);
           const asis=obligaciones.flatMap(x=>x.registro&&x.aplica&&x.clasificacion!=='LICENCIA'?[x.registro]:[]);
           const lic = g.solicitudes.filter(({ solicitud: s }) => s.fechaDesde <= fin && s.fechaHasta >= ini);
@@ -291,7 +297,7 @@ export class DocumentosService {
             paros ? String(paros) : '', [...excluidos(feriados,ini,fin,g.sedeId)].map(x=>dm(new Date(x))).join(', '), '',
           ]);
         }
-        filas.push(['Totales', String(tot.cl), String(tot.oc), String(tot.asis), '', '', '', '', '', '', String(tot.paros || ''), '', '']);
+        filas.push(['Totales', calendarioCompleto ? String(tot.cl) : 'Pend.', calendarioCompleto ? String(tot.oc) : 'Pend.', String(tot.asis), '', '', '', '', '', '', String(tot.paros || ''), '', '']);
         tabla(doc, cols, filas, { tamano: 7 });
         doc.moveDown(1).fontSize(8).text('Observaciones: ______________________________________________________________________________________________');
         doc.moveDown(2).text('_______________________________', { align: 'right' }).text(`${inst.nombreAutoridad ? `${inst.nombreAutoridad} · ` : ''}${inst.tituloAutoridad}`, { align: 'right' });
@@ -329,10 +335,10 @@ export class DocumentosService {
    * Lo usan la constancia de SPEC-001 y la emisión versionada de SPEC-004. Lee con `db` (puede ser una transacción).
    */
   async datosConstancia(db: Prisma.TransactionClient, a: Actor, docenteId: string, fechaTexto?: string, corteTexto?: string, vistaPrevia = false) {
-    const docente = await this.docenteVisible(a, docenteId);
+    const docente = await this.docenteVisible(a, docenteId, db);
     const fecha = fechaTexto ? fechaCivil(fechaTexto) : hoy();
     const corte = corteTexto ? fechaCivil(corteTexto) : fecha;
-    const inst=await this.institucion(a);
+    const inst=await db.institucion.findUniqueOrThrow({where:{id:a.institucionId}});
     const periodos=await db.periodoDesignacion.findMany({
       where:{designacion:{docenteId,docente:{institucionId:a.institucionId}},alta:{lte:corte}},
       orderBy:[{alta:'asc'},{id:'asc'}],
@@ -344,7 +350,7 @@ export class DocumentosService {
     const filas = periodos.map(p=>{
       const ctx=(p.contexto??{}) as Record<string,string|null>;
       const conocido=!!ctx.cargo && ctx.fuente!=='legacy';
-      const cargo=!conocido?'Cargo y horas pendientes de acreditar':ctx.tipo==='CARGO'?ctx.cargo!:
+      const cargo=!conocido || (ctx.tipo==='HORAS_CATEDRA' && !p.horas)?'Cargo y horas pendientes de acreditar':ctx.tipo==='CARGO'?ctx.cargo!:
         [p.horas+' hs.',ctx.materia??ctx.cargo,ctx.carrera].filter(Boolean).join(' · ');
       const baja=p.baja && p.baja<=corte?p.baja:null;
       return [cargo,conocido && p.revista?REVISTA_LARGA[p.revista]:'Sin acreditar',p.dispAlta??'',baja?p.dispBaja??'':'',dmy(p.alta),
@@ -368,12 +374,12 @@ export class DocumentosService {
   async constancia(a: Actor, docenteId: string, dto: ConstanciaServiciosDto) {
     const { docente, corte, datos } = await this.datosConstancia(this.prisma, a, docenteId, dto.fecha, dto.corte, dto.vistaPrevia);
     const id=randomUUID();
-    const buffer = await generarPdf({ titulo: `Constancia de servicios ${docente.apellido}`, margin: 56 },
-      (doc) => dibujarConstancia(doc, datos, dto.vistaPrevia ? 'Consulta recalculada · sin emisión' : id));
+    const buffer = await generarPdf({ titulo: `Constancia de servicios ${docente.apellido}`, margin: 56, muestra: process.env.NODE_ENV === 'test' },
+      (doc) => dibujarConstancia(doc, datos, 'BORRADOR · SIN FOLIO · NO OFICIAL · ' + (dto.vistaPrevia ? 'Consulta recalculada' : id)));
     if (!dto.vistaPrevia) await this.prisma.$transaction(async tx=>{
       await this.historiaIntacta(tx, a, docenteId, corte, datos.fuentes);
       await tx.constanciaEmitida.create({data:{
-      id,docenteId,emisorId:a.usuarioId,corte,plantilla:'servicios-v1',
+      id,docenteId,emisorId:a.usuarioId,corte,plantilla:'servicios-v1-borrador',
       datos:{filas:datos.filas,fuentes:datos.fuentes,fecha:datos.fecha,agente:datos.agente,institucion:datos.institucion},
       sha256:createHash('sha256').update(buffer).digest('hex'),
       }});
@@ -520,7 +526,24 @@ export function dibujarIL(doc: PDFKit.PDFDocument, inf: DatosDibujoIL, marca: Ma
     ...(il1 ? [{ titulo: 'Establec. hasta', ancho: 56, alinear: 'center' as const }] : []),
   ];
   const POR_FOLIO = 15;
-  const folios = Math.max(1, Math.ceil(inf.filas.length / POR_FOLIO));
+  // Reservar cabecera, fecha, sello y firma en cada página, incluso con campos multilínea.
+  const disponible = doc.page.height - doc.page.margins.top - doc.page.margins.bottom - 65 - 90
+    - altoFila(doc, cols, cols.map(c => c.titulo), 7.5, true);
+  const paginas: string[][][] = [[]];
+  let usado = 0;
+  for (const r of inf.filas) {
+    const fila = [r.dni, r.sexo, r.apellidoNombre, r.codigoCargo, r.descripcionCargo, r.revista, r.codigoLicencia, r.articulo,
+      ...(il1 ? [] : [r.sancion]), r.instrumento, r.desde, r.hasta, ...(il1 ? [r.establecimientoHasta] : [])];
+    const alto = altoFila(doc, cols, fila, 7.5);
+    if (alto > disponible) throw new ConflictException('Una fila excede el espacio de la plantilla');
+    if (usado + alto > disponible || paginas.at(-1)!.length === POR_FOLIO) {
+      paginas.push([]);
+      usado = 0;
+    }
+    paginas.at(-1)!.push(fila);
+    usado += alto;
+  }
+  const folios = paginas.length;
   for (let f = 0; f < folios; f++) {
     if (f) doc.addPage();
     const x0 = doc.page.margins.left, ancho = doc.page.width - x0 * 2;
@@ -528,8 +551,8 @@ export function dibujarIL(doc: PDFKit.PDFDocument, inf: DatosDibujoIL, marca: Ma
     doc.font('Helvetica').fontSize(7).text('Sello regional · A.S. N°', x0 + 4, doc.y + 4);
     doc.font('Helvetica-Bold').fontSize(11).text(inf.titulo, x0 + 160, doc.page.margins.top, { width: ancho - 320, align: 'center' });
     doc.font('Helvetica').fontSize(8.5)
-      .text(`Mes / Año: ${inf.periodo}`, x0 + 160, doc.page.margins.top + 18, { width: ancho - 320, align: 'center' })
-      .text(`Código de Oficina / Anexo: ${inf.institucion.cuof ?? '—'}     Unidad Educativa: ${inf.institucion.nombre}`, x0 + 160, doc.page.margins.top + 30, { width: ancho - 320, align: 'center' });
+      .text(`Mes / Año: ${inf.periodo}`, x0 + 160, doc.page.margins.top + 25, { width: ancho - 320, align: 'center' })
+      .text(`Código de Oficina / Anexo: ${inf.institucion.cuof ?? '—'}     Unidad Educativa: ${inf.institucion.nombre}`, x0 + 160, doc.page.margins.top + 37, { width: ancho - 320, align: 'center' });
     doc.font('Helvetica-Bold').fontSize(9).text(marca.borrador ? 'BORRADOR · sin folio' : `Folio N° ${marca.folio}/${marca.anio}`, x0 + ancho - 150, doc.page.margins.top + 4, { width: 150, align: 'right' });
     doc.font('Helvetica').fontSize(8).text(`Hoja ${f + 1} de ${folios}`, x0 + ancho - 150, doc.page.margins.top + 16, { width: 150, align: 'right' });
     if (!marca.borrador && marca.rectifica) doc.fontSize(7).text(`Rectifica folio N° ${marca.rectifica}/${marca.anio}`, x0 + ancho - 150, doc.page.margins.top + 27, { width: 150, align: 'right' });
@@ -537,17 +560,14 @@ export function dibujarIL(doc: PDFKit.PDFDocument, inf: DatosDibujoIL, marca: Ma
       doc.save().rotate(-20, { origin: [doc.page.width / 2, doc.page.height / 2] }).font('Helvetica-Bold').fontSize(90).fillColor('#E5E7EB')
         .text('BORRADOR', 0, doc.page.height / 2 - 50, { width: doc.page.width, align: 'center', lineBreak: false }).restore().fillColor('black');
     }
-    doc.x = x0; doc.y = doc.page.margins.top + 52;
-    const filas = inf.filas.slice(f * POR_FOLIO, (f + 1) * POR_FOLIO).map((r) => [
-      r.dni, r.sexo, r.apellidoNombre, r.codigoCargo, r.descripcionCargo, r.revista, r.codigoLicencia, r.articulo,
-      ...(il1 ? [] : [r.sancion]), r.instrumento, r.desde, r.hasta, ...(il1 ? [r.establecimientoHasta] : []),
-    ]);
-    if (!filas.length) filas.push(cols.map((_, i) => (i === 2 ? 'Sin novedades en el mes' : '')));
+    doc.x = x0; doc.y = doc.page.margins.top + 65;
+    const filas = paginas[f];
+    if (!filas.length) filas.push(cols.map((_, i) => (i === 2 ? (inf.conteos?.excluidas ? 'Sin filas validadas' : 'Sin novedades en el mes') : '')));
     tabla(doc, cols, filas, { tamano: 7.5 });
     doc.moveDown(1).font('Helvetica').fontSize(8);
     if (marca.borrador && inf.conteos?.excluidas)
       doc.font('Helvetica-Bold').text(`${inf.conteos.excluidas} candidata(s) excluida(s) por validación: consulte la vista previa.`, x0).font('Helvetica');
-    doc.text('Observaciones: ______________________________________________________________________________', x0);
+    doc.text('Observaciones: _________________________________________________________      Fecha: ____ / ____ / ______', x0);
     doc.moveDown(2.2).text('_______________________________', x0 + ancho - 220, doc.y, { width: 220, align: 'center' })
       .text(`Firma y sello · ${inf.institucion.tituloAutoridad}${inf.institucion.nombreAutoridad ? ` · ${inf.institucion.nombreAutoridad}` : ''}`, x0 + ancho - 220, doc.y, { width: 220, align: 'center' });
     if (!marca.borrador) doc.fontSize(6.5).fillColor('#374151')

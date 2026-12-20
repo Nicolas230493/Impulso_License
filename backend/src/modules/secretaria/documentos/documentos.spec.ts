@@ -84,3 +84,21 @@ describe('plazo del justificativo', () => {
   it('saltea feriados', () =>
     expect(vencimientoJustificativo(f('2026-05-07'), 2, new Set(['2026-05-08'])).toISOString().slice(0, 10)).toBe('2026-05-12'));
 });
+
+describe('SPEC-004B · instructivos IL', () => {
+  it('el escalafón desconocido bloquea incluso con código de cargo', () => {
+    expect(campos(validarFilaIL({ ...base, escalafon:null }))).toEqual(['codigoCargo']);
+  });
+  it.each(['PROVISIONAL','TRANSITORIO'])('no convierte %s en T/I/S', revista => {
+    expect(campos(validarFilaIL({ ...base, revista, revistasVariante:[] }))).toEqual(['revista']);
+  });
+  it.each(['R ', 'D 2026-01-02', 'R 01/02/2026'])('rechaza el instrumento ambiguo %s', instrumento => {
+    expect(campos(validarFilaIL({ ...il2, instrumento }))).toEqual(['instrumento']);
+  });
+  it('preserva códigos alfanuméricos de una agrupación explícita y números con barras', () => {
+    expect(validarFilaIL({ ...il2, codigo:'002/A', agrupacion:2, instrumento:'R 001/26' })).toEqual([]);
+  });
+  it('el hasta de RM es obligatorio aun con continuidad en la escuela', () => {
+    expect(campos(validarFilaIL({ ...base, continua:true, hasta:null }))).toEqual(['hasta']);
+  });
+});

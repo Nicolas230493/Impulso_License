@@ -329,7 +329,7 @@ function DocumentosDocente({ docenteId }: { docenteId: string }) {
           <div className="flex flex-wrap items-end gap-2">
             <Campo etiqueta="Fecha de corte">{i=><Input id={i} type="date" value={corte} onChange={e=>{setCorte(e.target.value);ir(1)}}/>}</Campo>
             <Boton variante="secundario" onClick={()=>bajar('vista',()=>descargar(`${base}/constancia`,'consulta.pdf',{corte,vistaPrevia:true}))}>Consulta histórica</Boton>
-            <Boton variante="secundario" cargando={ocupado === 'c'} onClick={() => bajar('c', async () => {await descargar(`${base}/constancia`, 'constancia-servicios.pdf', {corte});ir(1);await emitidas.refetch()})}>Constancia sin folio</Boton>
+            <Boton variante="secundario" cargando={ocupado === 'c'} onClick={() => bajar('c', async () => {await descargar(`${base}/constancia`, 'constancia-servicios.pdf', {corte});ir(1);await emitidas.refetch()})}>Borrador sin folio</Boton>
           </div>
           <ConstanciasEmitidas docenteId={docenteId} />
           <div className="flex flex-wrap items-end gap-2">

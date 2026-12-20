@@ -15,19 +15,36 @@ import { Alerta, Boton, Campo, Cargando, Input, Insignia, Modal, Tabla, Tarjeta,
 export interface FilaIL { solicitudId: string; dni: string; sexo: string; apellidoNombre: string; codigoCargo: string; descripcionCargo: string; revista: string; codigoLicencia: string; articulo: string; sancion: string; instrumento: string; desde: string; hasta: string; establecimientoHasta: string }
 interface Hallazgo { campo: string; nivel: 'BLOQUEANTE' | 'ADVERTENCIA'; mensaje: string; fuente: string; accion: string }
 interface Candidata { id: string; solicitudId: string; numero: string; docente: string; estado: 'VALIDA' | 'ADVERTENCIA' | 'OBSERVADA'; hallazgos: Hallazgo[]; fila: FilaIL }
+interface Puerta {
+  habilitada: boolean; muestra: boolean; bloqueos: string[]; plantilla: string; reglas: string;
+  evidencia: { fuente:{referencia:string; version:string} } | null; versionesCatalogo: string[];
+}
+
+function EstadoDocumental({ puerta }: { puerta: Puerta }) {
+  const fuente = puerta.evidencia?.fuente;
+  return <Alerta tipo="info">
+    <strong>{puerta.habilitada ? 'Acreditación vigente' : 'Emisión oficial bloqueada'}</strong>
+    {puerta.muestra && <p>Laboratorio de pruebas · Muestras con datos ficticios sin validez oficial</p>}
+    <p>Plantilla {puerta.plantilla} · {fuente ? fuente.referencia + ' · ' + fuente.version : 'Sin fuente acreditada'}</p>
+    <p className="break-words text-xs">Reglas {puerta.reglas} · {puerta.versionesCatalogo.length} referencias de catálogo</p>
+    <ul className="list-disc pl-5">{puerta.bloqueos.map((x,i)=><li key={i}>{x}</li>)}</ul>
+  </Alerta>;
+}
+
 interface InformeIL {
+  puerta: Puerta;
   titulo: string; filas: FilaIL[]; candidatas: Candidata[];
   conteos: { candidatas: number; incluidas: number; excluidas: number; advertencias: number; motivos: Record<string, number> };
   cierre: { estado: string; revision: number } | null;
 }
 interface Emision {
-  id: string; tipo: string; anio: number; mes: number | null; folio: number; estado: string; plantilla: string; huella: string; emitido: string;
+  muestra:boolean; legado:boolean; id: string; tipo: string; anio: number; mes: number | null; folio: number; estado: string; plantilla: string; huella: string; emitido: string;
   cierreRevision: number | null; motivo: string | null; motivoAnulacion: string | null; error: string | null; vigente: boolean;
   emisor: { email: string }; rectifica: { id: string; folio: number } | null; rectificacion: { id: string; folio: number } | null;
   archivo: { sha256: string; tamanio: number } | null; docente: { apellido: string; nombre: string } | null;
 }
 interface Historial { documentos: Emision[]; huecos: { tipo: string; anio: number; ultimo: number; faltan: number[] }[] }
-interface ArticuloIL { id: string; planilla: string; codigo: string; articulo: string; vigenciaDesde: string; vigenciaHasta: string | null; fuente: string; acreditadoPor: { email: string } }
+interface ArticuloIL { id: string; planilla: string; codigo: string; articulo: string; vigenciaDesde: string; vigenciaHasta: string | null; fuente: string; estado:string; escalafon:string|null; version:number; revision:{sintetica:boolean}|null }
 
 const COLOR_ESTADO: Record<string, string> = {
   VALIDA: 'bg-emerald-50 text-emerald-700 ring-emerald-300', ADVERTENCIA: 'bg-amber-50 text-amber-700 ring-amber-300', OBSERVADA: 'bg-red-50 text-red-700 ring-red-300',
@@ -67,7 +84,9 @@ export function DocumentosOficiales({ anio, mes, planilla }: { anio: string; mes
   const inf = il.data;
   const vigente = historial.data?.documentos.find((d) => d.vigente);
   const cerrado = inf?.cierre?.estado === 'CERRADO';
-  const emitible = !!inf && cerrado && inf.conteos.excluidas === 0;
+  const muestra = !!inf?.puerta.muestra;
+  const emitible = !!inf && !il.isError && !il.isFetching && cerrado && !inf.puerta.bloqueos.length &&
+    (inf.puerta.habilitada || muestra) && !historial.isError && !!historial.data;
 
   return (
     <div className="space-y-4">
@@ -81,10 +100,12 @@ export function DocumentosOficiales({ anio, mes, planilla }: { anio: string; mes
         </span>} acciones={emite && (
           <Boton disabled={!emitible || !!vigente} title={!cerrado ? 'El mes debe estar cerrado' : inf.conteos.excluidas ? 'Hay filas observadas' : vigente ? 'Ya hay una emisión vigente: rectifíquela' : undefined}
             onClick={() => { setError(undefined); setMotivo(''); setConfirmar({ clave: nuevaClave() }); }}>
-            <FileCheck2 className="h-4 w-4" /> Emitir {nombreIL} oficial
+            <FileCheck2 className="h-4 w-4" /> {muestra ? 'Generar muestra' : 'Emitir ' + nombreIL + ' oficial'}
           </Boton>
         )}>
           <div className="space-y-2 p-3 text-sm">
+            <EstadoDocumental puerta={inf.puerta} />
+            {cerrado && <p>Cierre mensual · revisión {inf.cierre?.revision}</p>}
             {!cerrado && <Alerta tipo="info">El mes no está cerrado{inf.cierre ? ` (${inf.cierre.estado.toLowerCase()})` : ''}: solo se puede descargar el borrador. La emisión oficial exige el cierre mensual.</Alerta>}
             {!!inf.conteos.excluidas && (
               <Alerta tipo="error">
@@ -93,7 +114,7 @@ export function DocumentosOficiales({ anio, mes, planilla }: { anio: string; mes
               </Alerta>
             )}
           </div>
-          <Tabla<Candidata> clave={(c) => c.id} filas={inf.candidatas} vacio="Sin novedades en el mes: el informe se emite con la leyenda «Sin novedades en el mes»"
+          <Tabla<Candidata> clave={(c) => c.id} filas={inf.candidatas} vacio="Sin novedades en el mes"
             columnas={[
               { titulo: 'Estado', celda: (c) => <Insignia color={COLOR_ESTADO[c.estado]}>{TEXTO_ESTADO[c.estado]}</Insignia> },
               { titulo: 'Solicitud', celda: (c) => <Link className="text-indigo-700 hover:underline" to={`/solicitudes/${c.solicitudId}`}>{c.numero}</Link> },
@@ -121,13 +142,13 @@ export function DocumentosOficiales({ anio, mes, planilla }: { anio: string; mes
                 { titulo: 'Folio', celda: (d) => <b>{d.folio}/{d.anio}</b> },
                 { titulo: 'Estado', celda: (d) => <span className="flex flex-wrap gap-1"><Insignia color={COLOR_ESTADO[d.estado]}>{TEXTO_ESTADO[d.estado] ?? d.estado}</Insignia>{d.vigente && <Insignia color={COLOR_ESTADO.VALIDA}>Vigente</Insignia>}</span> },
                 { titulo: 'Emitido', celda: (d) => <span>{new Date(d.emitido).toLocaleString('es-AR')}<br /><span className="text-xs text-slate-500">{d.emisor.email} · cierre rev. {d.cierreRevision}</span></span> },
-                { titulo: 'Versión', celda: (d) => <span className="text-xs">{d.rectifica ? <>Rectifica folio {d.rectifica.folio}: {d.motivo}</> : 'Original'}{d.rectificacion && <><br />Rectificado por folio {d.rectificacion.folio}</>}{d.motivoAnulacion && <><br />Anulado: {d.motivoAnulacion}</>}{d.error && <><br /><span className="text-red-700">{d.error}</span></>}</span> },
+                { titulo: 'Versión', celda: (d) => <span className="text-xs">{d.muestra && 'Muestra no oficial · '}{d.plantilla}{d.legado && ' · Legado sin acreditación verificada'}<br />{d.rectifica ? <>Rectifica folio {d.rectifica.folio}: {d.motivo}</> : 'Original'}{d.rectificacion && <><br />Rectificado por folio {d.rectificacion.folio}</>}{d.motivoAnulacion && <><br />Anulado: {d.motivoAnulacion}</>}{d.error && <><br /><span className="text-red-700">{d.error}</span></>}</span> },
                 { titulo: 'Huella', celda: (d) => <code className="text-xs" title={`Snapshot ${d.huella}\nArchivo ${d.archivo?.sha256 ?? '—'}`}>{d.huella.slice(0, 12)}</code> },
                 { titulo: '', celda: (d) => (
                   <div className="flex flex-wrap gap-2">
                     {d.archivo && <Boton variante="secundario" onClick={() => bajar(d)} title="Descargar los bytes originales (se verifica el hash)"><Download className="h-4 w-4" /></Boton>}
                     {emite && (d.estado === 'ERROR' || d.estado === 'PENDIENTE') && <Boton variante="secundario" cargando={reintentar.isPending} onClick={() => reintentar.mutate(d.id)}><RotateCcw className="h-4 w-4" /> Reintentar</Boton>}
-                    {emite && d.vigente && <Boton variante="secundario" disabled={!cerrado} title={!cerrado ? 'El mes debe estar cerrado' : undefined}
+                    {emite && d.vigente && <Boton variante="secundario" disabled={!emitible} title={!cerrado ? 'El mes debe estar cerrado' : undefined}
                       onClick={() => { setError(undefined); setMotivo(''); setConfirmar({ clave: nuevaClave(), rectifica: d }); }}>Rectificar</Boton>}
                     {emite && d.estado === 'LISTO' && <Boton variante="secundario" onClick={() => { setMotivo(''); setAnular(d); }}>Anular</Boton>}
                   </div>
@@ -139,15 +160,15 @@ export function DocumentosOficiales({ anio, mes, planilla }: { anio: string; mes
 
       {puede(P.REPORTES_VER, P.DOCUMENTOS_CATALOGO) && <CatalogoIL planilla={tipo} />}
 
-      <Modal abierto={!!confirmar} titulo={confirmar?.rectifica ? `Rectificar folio ${confirmar.rectifica.folio}/${confirmar.rectifica.anio}` : `Emitir ${nombreIL} oficial`} onCerrar={() => setConfirmar(undefined)}>
+      <Modal abierto={!!confirmar} titulo={confirmar?.rectifica ? `Rectificar folio ${confirmar.rectifica.folio}/${confirmar.rectifica.anio}` : muestra ? 'Generar muestra no oficial' : `Emitir ${nombreIL} oficial`} onCerrar={() => setConfirmar(undefined)}>
         <div className="space-y-3 text-sm">
-          <p>Se asigna un folio nuevo y se guarda un snapshot inmutable con {inf?.conteos.incluidas ?? 0} fila(s) del {mes.padStart(2, '0')}/{anio}. {confirmar?.rectifica && 'El documento original no se modifica: queda vinculado a la nueva versión.'}</p>
+          <p>Se asigna un folio {muestra ? 'de prueba' : 'nuevo'} y se guarda una copia inmutable con {inf?.conteos.incluidas ?? 0} fila(s) del {mes.padStart(2, '0')}/{anio}. {confirmar?.rectifica && 'El documento original no se modifica: queda vinculado a la nueva versión.'}</p>
           <p className="text-slate-600">El PDF no lleva firma digital: requiere firma manuscrita y sello de la autoridad. El sistema no certifica el cumplimiento normativo.</p>
           {confirmar?.rectifica && <Campo etiqueta="Motivo de la rectificación">{(id) => <Textarea id={id} value={motivo} onChange={(e) => setMotivo(e.target.value)} />}</Campo>}
           {error && <Alerta mensajes={error} />}
           <div className="flex justify-end gap-2">
             <Boton variante="secundario" onClick={() => setConfirmar(undefined)}>Cancelar</Boton>
-            <Boton cargando={emitir.isPending} disabled={!!confirmar?.rectifica && motivo.trim().length < 5} onClick={() => { setError(undefined); emitir.mutate(); }}>Confirmar emisión</Boton>
+            <Boton cargando={emitir.isPending} disabled={!emitible || (!!confirmar?.rectifica && motivo.trim().length < 5)} onClick={() => { setError(undefined); emitir.mutate(); }}>{muestra ? 'Confirmar muestra' : 'Confirmar emisión'}</Boton>
           </div>
         </div>
       </Modal>
@@ -166,42 +187,19 @@ export function DocumentosOficiales({ anio, mes, planilla }: { anio: string; mes
 }
 
 function CatalogoIL({ planilla }: { planilla: 'IL1' | 'IL2' }) {
-  const { puede } = useAuth();
-  const qc = useQueryClient();
-  const [form, setForm] = useState({ codigo: '', articulo: '', vigenciaDesde: '', fuente: '' });
-  const [cierre, setCierre] = useState<{ id: string; hasta: string }>();
-  const [error, setError] = useState<string[]>();
-  const q = useQuery({ queryKey: ['secretaria', 'catalogo-il', planilla], queryFn: async () => (await api.get<ArticuloIL[]>('/secretaria/catalogo-il', { params: { planilla } })).data });
-  const listo = () => { setError(undefined); qc.invalidateQueries({ queryKey: ['secretaria'] }); };
-  const acreditar = useMutation({ mutationFn: async () => api.post('/secretaria/catalogo-il', { planilla, ...form }), onSuccess: () => { setForm({ codigo: '', articulo: '', vigenciaDesde: '', fuente: '' }); listo(); }, onError: (e) => setError(mensajesError(e)) });
-  const cerrar = useMutation({ mutationFn: async () => api.post(`/secretaria/catalogo-il/${cierre!.id}/cerrar`, { vigenciaHasta: cierre!.hasta }), onSuccess: () => { setCierre(undefined); listo(); }, onError: (e) => setError(mensajesError(e)) });
-  const gestiona = puede(P.DOCUMENTOS_CATALOGO);
-  return (
-    <Tarjeta sinPadding titulo={`Catálogo ${planilla === 'IL1' ? 'IL-01' : 'IL-02'} acreditado (código → artículo)`}>
-      <p className="p-3 text-xs text-slate-600">Referencia independiente contra la que se valida el artículo del nomenclador. Cada entrada registra su fuente normativa cotejada; no se edita ni se borra: se cierra su vigencia y se acredita otra. Sin entrada vigente, la fila queda observada.</p>
-      {error && <div className="px-3"><Alerta mensajes={error} /></div>}
-      {q.isLoading ? <Cargando /> : (
-        <Tabla<ArticuloIL> clave={(r) => r.id} filas={q.data ?? []} vacio="Sin artículos acreditados: ninguna fila puede emitirse"
-          columnas={[
-            { titulo: 'Código', celda: (r) => r.codigo }, { titulo: 'Artículo', celda: (r) => r.articulo },
-            { titulo: 'Vigencia', celda: (r) => `${fecha(r.vigenciaDesde)} – ${r.vigenciaHasta ? fecha(r.vigenciaHasta) : 'abierta'}` },
-            { titulo: 'Fuente', celda: (r) => <span className="text-xs">{r.fuente}<br /><span className="text-slate-500">{r.acreditadoPor.email}</span></span> },
-            { titulo: '', celda: (r) => gestiona && !r.vigenciaHasta && (cierre?.id === r.id
-              ? <span className="flex gap-1"><Input type="date" value={cierre.hasta} onChange={(e) => setCierre({ id: r.id, hasta: e.target.value })} /><Boton variante="secundario" cargando={cerrar.isPending} disabled={!cierre.hasta} onClick={() => cerrar.mutate()}>Cerrar</Boton></span>
-              : <Boton variante="secundario" onClick={() => setCierre({ id: r.id, hasta: '' })}>Cerrar vigencia</Boton>) },
-          ]} />
-      )}
-      {gestiona && (
-        <div className="flex flex-wrap items-end gap-2 border-t border-slate-200 p-3">
-          <Campo etiqueta="Código">{(id) => <Input id={id} className="w-24" placeholder="2.1.1" value={form.codigo} onChange={(e) => setForm({ ...form, codigo: e.target.value })} />}</Campo>
-          <Campo etiqueta="Artículo">{(id) => <Input id={id} className="w-24" value={form.articulo} onChange={(e) => setForm({ ...form, articulo: e.target.value })} />}</Campo>
-          <Campo etiqueta="Vigente desde">{(id) => <Input id={id} type="date" value={form.vigenciaDesde} onChange={(e) => setForm({ ...form, vigenciaDesde: e.target.value })} />}</Campo>
-          <Campo etiqueta="Fuente normativa cotejada" className="min-w-64 flex-1">{(id) => <Input id={id} placeholder="Instrumento, versión y fecha del cotejo" value={form.fuente} onChange={(e) => setForm({ ...form, fuente: e.target.value })} />}</Campo>
-          <Boton cargando={acreditar.isPending} disabled={!form.codigo || !form.articulo || !form.vigenciaDesde || form.fuente.trim().length < 5} onClick={() => acreditar.mutate()}>Acreditar</Boton>
-        </div>
-      )}
-    </Tarjeta>
-  );
+  const q = useQuery({ queryKey: ['secretaria','catalogo-il',planilla], queryFn: async () =>
+    (await api.get<ArticuloIL[]>('/secretaria/catalogo-il', { params: { planilla } })).data });
+  return <Tarjeta sinPadding titulo="Catálogo de referencias IL">
+    {q.isLoading ? <Cargando /> : q.error ? <Alerta mensajes={mensajesError(q.error)} /> :
+      <Tabla<ArticuloIL> clave={r=>r.id} filas={q.data ?? []} vacio="Sin referencias. La emisión oficial requiere un catálogo acreditado."
+        columnas={[
+          {titulo:'Código',celda:r=>r.codigo}, {titulo:'Artículo',celda:r=>r.articulo},
+          {titulo:'Escalafón',celda:r=>r.escalafon ?? 'Sin acreditar'},
+          {titulo:'Estado',celda:r=>[r.revision ? r.estado : 'Legado pendiente de revisión',r.revision?.sintetica && 'Muestra'].filter(Boolean).join(' · ')},
+          {titulo:'Vigencia',celda:r=>fecha(r.vigenciaDesde)+' – '+(fecha(r.vigenciaHasta)||'abierta')},
+          {titulo:'Fuente',celda:r=>r.fuente+' · v'+r.version}
+        ]}/>}
+  </Tarjeta>;
 }
 
 /** Para el legajo: emisión de constancias de servicios con folio e historial (DOC-003/004). */
@@ -211,6 +209,8 @@ export function ConstanciasEmitidas({ docenteId }: { docenteId: string }) {
   const [corte, setCorte] = useState('');
   const [clave, setClave] = useState(nuevaClave);
   const [error, setError] = useState<string[]>();
+  const control = useQuery({queryKey:['secretaria','control',docenteId,corte],enabled:puede(P.DOCUMENTOS_EMITIR),
+    queryFn:async ()=>(await api.get<Puerta>(`/secretaria/documentos/constancia/${docenteId}/control`,{params:{corte:corte || undefined}})).data});
   const q = useQuery({ queryKey: ['secretaria', 'emisiones', 'CONSTANCIA', docenteId], queryFn: async () => (await api.get<Historial>('/secretaria/emisiones', { params: { tipo: 'CONSTANCIA', docenteId } })).data });
   const emitir = useMutation({
     mutationFn: async () => api.post(`/secretaria/emisiones/constancia/${docenteId}`, { clave, ...(corte ? { corte } : {}) }),
@@ -223,7 +223,9 @@ export function ConstanciasEmitidas({ docenteId }: { docenteId: string }) {
       {puede(P.DOCUMENTOS_EMITIR) && (
         <div className="flex flex-wrap items-end gap-2 p-3">
           <Campo etiqueta="Fecha de corte (vacío = hoy)">{(id) => <Input id={id} type="date" value={corte} onChange={(e) => { setCorte(e.target.value); setClave(nuevaClave()); }} />}</Campo>
-          <Boton cargando={emitir.isPending} onClick={() => emitir.mutate()}><FileCheck2 className="h-4 w-4" /> Emitir constancia</Boton>
+          <Boton cargando={emitir.isPending} disabled={!control.data || control.isError || control.isFetching || control.data.bloqueos.length > 0 || !(control.data.habilitada || control.data.muestra)}
+            onClick={() => emitir.mutate()}><FileCheck2 className="h-4 w-4" /> {control.data?.muestra ? 'Generar muestra' : 'Emitir constancia'}</Boton>
+          {control.error ? <Alerta mensajes={mensajesError(control.error)} /> : control.data && <EstadoDocumental puerta={control.data} />}
           <span className="text-xs text-slate-500">Sin firma digital: requiere firma manuscrita y sello.</span>
         </div>
       )}
@@ -233,7 +235,7 @@ export function ConstanciasEmitidas({ docenteId }: { docenteId: string }) {
             { titulo: 'Folio', celda: (d) => `${d.folio}/${d.anio}` },
             { titulo: 'Estado', celda: (d) => <Insignia color={COLOR_ESTADO[d.estado]}>{TEXTO_ESTADO[d.estado] ?? d.estado}</Insignia> },
             { titulo: 'Emitida', celda: (d) => new Date(d.emitido).toLocaleString('es-AR') },
-            { titulo: 'Versión', celda: (d) => (d.rectifica ? `Rectifica folio ${d.rectifica.folio}` : 'Original') },
+            { titulo: 'Versión', celda: d => [d.muestra && 'Muestra no oficial', d.plantilla, d.legado ? 'Legado sin acreditación verificada' : '', d.rectifica ? `Rectifica folio ${d.rectifica.folio}` : 'Original'].filter(Boolean).join(' · ') },
             { titulo: '', celda: (d) => d.archivo && <Boton variante="secundario" onClick={() => descargar(`/secretaria/emisiones/${d.id}/archivo`, `constancia-folio-${d.folio}-${d.anio}.pdf`).catch((e) => setError(mensajesError(e)))}><Download className="h-4 w-4" /></Boton> },
           ]} />
       )}

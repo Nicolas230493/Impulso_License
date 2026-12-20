@@ -11,7 +11,7 @@ export type Fuente = Pick<PeriodoDesignacion,'id'|'alta'|'baja'|'revista'|'horas
 export type Tramo = {
   desde: string; hasta: string; dias: number; pendiente: string | null;
   periodoId: string | null; revision: number | null; revista: string | null; horas: number | null;
-  cargo?: string; materia?: string; carrera?: string; instrumento?: string|null; ofertaId?: string|null; sedeId?: string; cursoId?: string;
+  tipo?: string; cargo?: string; materia?: string; carrera?: string; instrumento?: string|null; ofertaId?: string|null; sedeId?: string; cursoId?: string;
 };
 
 // Barrido de fronteras. El fin exclusivo solo existe durante el cálculo.
@@ -45,13 +45,13 @@ export function segmentar(desde: Date, hasta: Date, fuentes: Fuente[]): Tramo[] 
     salida.push({desde:formatoISO(a),hasta:formatoISO(b),dias:diasCorridos(a,b),pendiente,
       periodoId:p?.id??null,revision:p?.revision??null,
       revista:pendiente?null:p!.revista,horas:pendiente?null:p!.horas,
-      ...(!pendiente && {cargo:c.cargo,instrumento:p!.dispAlta,materia:c.materia,carrera:c.carrera,sedeId:c.sedeId,cursoId:c.cursoId,ofertaId:p!.ofertaId})});
+      ...(!pendiente && {tipo:c.tipo,cargo:c.cargo,instrumento:p!.dispAlta,materia:c.materia,carrera:c.carrera,sedeId:c.sedeId,cursoId:c.cursoId,ofertaId:p!.ofertaId})});
   }
   return salida;
 }
 
 export const ambiguo=(tramos:Tramo[])=>tramos.some(t=>t.pendiente) ||
-  new Set(tramos.map(t=>JSON.stringify([t.revista,t.horas,t.cargo,t.materia,t.carrera,t.ofertaId,t.cursoId,t.sedeId]))).size!==1;
+  new Set(tramos.map(t=>JSON.stringify([t.revista,t.horas,t.tipo,t.cargo,t.materia,t.carrera,t.ofertaId,t.cursoId,t.sedeId]))).size!==1;
 
 type Tx=Prisma.TransactionClient;
 type Solicitud=Pick<SolicitudLicencia,'id'|'institucionId'|'docenteId'|'fechaDesde'|'fechaHasta'>;

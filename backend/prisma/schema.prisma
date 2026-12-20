@@ -237,6 +237,7 @@ enum TipoNotificacion {
 // ───────────────────────── Administración ─────────────────────────
 
 model Institucion {
+  revisionesDocumentales RevisionDocumental[]
   cierres          CierreMensual[]
   movimientosSaldo MovimientoSaldoLicencia[]
   dobleRevision    Boolean                   @default(false)
@@ -299,6 +300,7 @@ model Institucion {
 }
 
 model Usuario {
+  revisionesDocumentales RevisionDocumental[]
   emisiones           ConstanciaEmitida[]
   excepcionesCarga    ExcepcionCarga[]
   id                  String              @id @default(uuid())
@@ -655,6 +657,7 @@ model Feriado {
 // ───────────────────────────── Licencias ─────────────────────────────
 
 model RegimenLicencia {
+  articulosIL ArticuloIL[]
   id            String      @id @default(uuid())
   institucionId String      @map("institucion_id")
   codigo        String
@@ -1159,6 +1162,7 @@ model VarianteLicencia {
 
 /// Regla evaluable de una variante, versionada por vigencia: si cambia la norma se carga otra versión.
 model ReglaVariante {
+  articulosIL ArticuloIL[]
   id            String    @id @default(uuid())
   varianteId    String    @map("variante_id")
   version       Int
@@ -1675,7 +1679,42 @@ model ArticuloIL {
   acreditadoPor   Usuario     @relation(fields: [acreditadoPorId], references: [id], onDelete: Restrict)
   creado          DateTime    @default(now())
 
-  @@unique([institucionId, planilla, codigo, vigenciaDesde])
+  // Sin ámbito ni revisión = legado pendiente, nunca habilita una emisión.
+  regimenId String?
+  regimen RegimenLicencia? @relation(fields: [regimenId], references: [id], onDelete: Restrict)
+  escalafon String?
+  reglaId String?
+  regla ReglaVariante? @relation(fields: [reglaId], references: [id], onDelete: Restrict)
+  revisiones RevisionDocumental[]
+  version Int @default(1)
+  @@unique([institucionId, planilla, regimenId, escalafon, codigo, version], map: "articulo_il_ambito")
+}
+
+/// Una decisión por fila. La última de cada cadena determina su estado actual.
+model RevisionDocumental {
+  id String @id @default(uuid())
+  institucionId String
+  institucion Institucion @relation(fields: [institucionId], references: [id], onDelete: Restrict)
+  tipo String
+  articuloId String?
+  articulo ArticuloIL? @relation(fields: [articuloId], references: [id], onDelete: Restrict)
+  plantilla String
+  reglas String
+  identidad String
+  desde DateTime @db.Date
+  hasta DateTime? @db.Date
+  fuente Json
+  sintetica Boolean
+  estado String
+  actorId String
+  actor Usuario @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  fecha DateTime @default(now())
+  fundamento String
+  anteriorId String? @unique
+  anterior RevisionDocumental? @relation("Cadena", fields: [anteriorId], references: [id], onDelete: Restrict)
+  siguiente RevisionDocumental? @relation("Cadena")
+  @@index([institucionId, tipo, estado])
+  @@index([articuloId])
 }
 
 /// SPEC-004 · Emisión oficial versionada: snapshot inmutable, folio, estado del archivo y rectificación encadenada.

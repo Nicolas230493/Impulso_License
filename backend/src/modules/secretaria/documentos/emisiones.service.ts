@@ -3,19 +3,20 @@ import { DocumentoEmitido, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { Actor, tienePermiso } from '../../../common/actor';
 import { P } from '../../../common/permisos';
-import { fechaCivil } from '../../cargos/vigencia';
+import { bloquearDocente } from '../../cargos/vigencia';
 import { bloquearCalendario } from '../../asistencias/calendario';
 import { huella } from '../../cierres/cierres.service';
 import { ArchivosService } from '../../archivos/archivos.service';
 import { AuditoriaService } from '../../auditoria/auditoria.service';
-import { agrupacionDe, claveArticulo } from '../normalizacion';
-import { AGRUPACIONES_IL, construirIL, PLANTILLA_IL, PlanillaIL } from './il';
+import { PLANTILLA_CONSTANCIA, PLANTILLA_IL, puertaDocumental } from './acreditacion.service';
+import { construirIL, PlanillaIL } from './il';
 import { DatosConstancia, DatosDibujoIL, dibujarConstancia, dibujarIL, DocumentosService } from './documentos.service';
 import { generarPdf } from './pdf';
 
 type Tx = Prisma.TransactionClient;
 export type TipoDocumento = 'IL1' | 'IL2' | 'CONSTANCIA';
-export const PLANTILLA_CONSTANCIA = 'servicios-v2';
+type Puerta = Awaited<ReturnType<typeof puertaDocumental>>['puerta'];
+const serie = (tipo: string, muestra: boolean) => (muestra ? 'EMISION_MUESTRA_' : 'EMISION_') + tipo;
 const VIGENTES = ['PENDIENTE', 'LISTO', 'ERROR'];
 
 export interface PedidoEmision { clave: string; rectificaId?: string; motivo?: string }
@@ -40,6 +41,7 @@ export class EmisionesService {
 
   async emitirIL(a: Actor, planilla: PlanillaIL, anio: number, mes: number, p: PedidoEmision) {
     this.exigir(a, P.DOCUMENTOS_EMITIR);
+    this.exigir(a, P.REPORTES_VER);
     if (!Number.isInteger(anio) || anio < 2000 || anio > 2100 || !Number.isInteger(mes) || mes < 1 || mes > 12) throw new BadRequestException('Mes o año inválidos');
     this.validarPedido(p);
     const pedido = huella({ tipo: planilla, anio, mes, rectificaId: p.rectificaId ?? null, motivo: p.motivo?.trim() ?? null });
@@ -51,14 +53,11 @@ export class EmisionesService {
         // Excluye cierres y reaperturas simultáneos (toman la institución FOR UPDATE) y serializa emisiones del mismo período.
         await bloquearCalendario(tx, a.institucionId, false);
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`emision:${a.institucionId}:${planilla}:${anio}:${mes}`}, 0))`;
-        const cierre = await tx.cierreMensual.findUnique({ where: { institucionId_anio_mes: { institucionId: a.institucionId, anio, mes } } });
-        if (!cierre || cierre.estado !== 'CERRADO' || cierre.revision < 1)
-          throw new ConflictException(`El mes ${String(mes).padStart(2, '0')}/${anio} debe estar cerrado para emitir el ${planilla === 'IL1' ? 'IL-01' : 'IL-02'} oficial. Use el borrador mientras tanto.`);
+        const repetido = await this.porClave(a, p.clave, pedido, tx);
+        if (repetido) return repetido;
         const inf = await construirIL(tx, a.institucionId, planilla, anio, mes);
-        if (inf.conteos.excluidas) {
-          throw new ConflictException({ message: `Hay ${inf.conteos.excluidas} candidata(s) observada(s): la emisión oficial no omite filas. Resuelva los hallazgos y vuelva a intentar.`,
-            conteos: inf.conteos });
-        }
+        this.validarPuerta(inf.puerta, inf.conteos);
+        const cierre = inf.cierre!;
         const rectifica = await this.vigenteDelPeriodo(tx, a, { tipo: planilla, anio, mes }, p);
         const snapshot: SnapshotIL = {
           tipo: planilla, plantilla: PLANTILLA_IL, planilla, titulo: inf.titulo, periodo: inf.periodo, anio, mes, institucion: inf.institucion,
@@ -66,7 +65,7 @@ export class EmisionesService {
         };
         // Las candidatas con advertencias quedan en el snapshot (trazabilidad); sin diagnóstico ni motivo en texto.
         return this.crear(tx, a, { tipo: planilla, anio, mes, cierreId: cierre.id, cierreRevision: cierre.revision, plantilla: PLANTILLA_IL,
-          snapshot: { ...snapshot, candidatas: inf.candidatas.map(({ fila: _f, ...c }) => c) }, clave: p.clave, pedido, rectificaId: rectifica?.id, motivo: p.motivo });
+          muestra: inf.puerta.muestra, snapshot: { ...snapshot, acreditacion: inf.puerta, cierre, candidatas: inf.candidatas.map(({ fila: _f, ...c }) => c) }, clave: p.clave, pedido, rectificaId: rectifica?.id, motivo: p.motivo });
       });
     } catch (e) {
       const repetido = await this.carreraDeClave(e, a, p.clave, pedido);
@@ -76,18 +75,44 @@ export class EmisionesService {
     return this.finalizar(a, doc);
   }
 
+  private validarPuerta(puerta: Puerta, conteos?: object) {
+    if (puerta.bloqueos.length || (!puerta.habilitada && !puerta.muestra))
+      throw new ConflictException({ codigo:'EMISION_BLOQUEADA', message:puerta.bloqueos, puerta, conteos });
+  }
+
+  private async validarConstancia(tx: Tx, a: Actor, docenteId: string, fecha?: string, corte?: string) {
+    const datosCorte = await this.documentos.datosConstancia(tx, a, docenteId, fecha, corte);
+    const inst = await tx.institucion.findUniqueOrThrow({ where: { id: a.institucionId } });
+    const dia = new Date(datosCorte.datos.fecha);
+    const { puerta } = await puertaDocumental(tx, inst, 'CONSTANCIA', dia, dia);
+    const agente = datosCorte.datos.agente;
+    if (!agente.apellido.trim() || !agente.nombre.trim() || !/^\d{7,8}$/.test(agente.dni))
+      puerta.bloqueos.push('Falta acreditar la identidad del agente');
+    if (datosCorte.corte > dia) puerta.bloqueos.push('El corte no puede ser posterior a la fecha de emisión');
+    puerta.habilitada = !puerta.muestra && !puerta.bloqueos.length;
+    return { ...datosCorte, puerta };
+  }
+
+  async controlConstancia(a: Actor, docenteId: string, corte?: string) {
+    this.exigir(a, P.DOCUMENTOS_EMITIR);
+    return (await this.validarConstancia(this.prisma, a, docenteId, undefined, corte)).puerta;
+  }
+
   async emitirConstancia(a: Actor, docenteId: string, fecha: string | undefined, corte: string | undefined, p: PedidoEmision) {
     this.exigir(a, P.DOCUMENTOS_EMITIR);
     this.validarPedido(p);
     const pedido = huella({ tipo: 'CONSTANCIA', docenteId, fecha: fecha ?? null, corte: corte ?? null, rectificaId: p.rectificaId ?? null, motivo: p.motivo?.trim() ?? null });
     const previo = await this.porClave(a, p.clave, pedido);
     if (previo) return this.finalizar(a, previo);
-    // Mismos datos que la constancia de SPEC-001; se verifica bajo bloqueo que la historia no cambió al leerlos.
-    const { corte: fechaCorte, datos } = await this.documentos.datosConstancia(this.prisma, a, docenteId, fecha, corte);
     let doc: DocumentoEmitido;
     try {
       doc = await this.prisma.$transaction(async (tx) => {
-        await this.documentos.historiaIntacta(tx, a, docenteId, fechaCorte, datos.fuentes);
+        await bloquearDocente(tx, a, docenteId);
+        await bloquearCalendario(tx, a.institucionId);
+        const repetido = await this.porClave(a, p.clave, pedido, tx);
+        if (repetido) return repetido;
+        const { corte: fechaCorte, datos, puerta } = await this.validarConstancia(tx, a, docenteId, fecha, corte);
+        this.validarPuerta(puerta);
         let rectifica: SnapshotConstancia['rectifica'] = null;
         if (p.rectificaId) {
           const o = await tx.documentoEmitido.findFirst({ where: { id: p.rectificaId, institucionId: a.institucionId, tipo: 'CONSTANCIA', docenteId } });
@@ -98,7 +123,7 @@ export class EmisionesService {
         }
         const snapshot: SnapshotConstancia = { ...datos, tipo: 'CONSTANCIA', plantilla: PLANTILLA_CONSTANCIA, rectifica };
         return this.crear(tx, a, { tipo: 'CONSTANCIA', anio: new Date(datos.fecha).getUTCFullYear(), docenteId, corte: fechaCorte, plantilla: PLANTILLA_CONSTANCIA,
-          snapshot, clave: p.clave, pedido, rectificaId: rectifica?.id, motivo: p.motivo });
+          muestra: puerta.muestra, snapshot: { ...snapshot, acreditacion: puerta }, clave: p.clave, pedido, rectificaId: rectifica?.id, motivo: p.motivo });
       });
     } catch (e) {
       const repetido = await this.carreraDeClave(e, a, p.clave, pedido);
@@ -120,8 +145,9 @@ export class EmisionesService {
     const tipos = this.tiposVisibles(a, f.docenteId);
     if (f.tipo && !tipos.includes(f.tipo as TipoDocumento)) throw new ForbiddenException('No tiene acceso a ese tipo de documento');
     const filas = await this.prisma.documentoEmitido.findMany({
-      where: { institucionId: a.institucionId, tipo: f.tipo ? f.tipo : { in: tipos }, anio: f.anio, mes: f.mes,
-        docenteId: f.docenteId ?? (tienePermiso(a, P.DOCENTES_VER) || tienePermiso(a, P.REPORTES_VER) ? undefined : a.docenteId ?? '-') },
+      where: { institucionId: a.institucionId, anio: f.anio, mes: f.mes, docenteId: f.docenteId,
+        OR: (f.tipo ? [f.tipo] : tipos).map(tipo => tipo === 'CONSTANCIA' && !tienePermiso(a,P.DOCENTES_VER)
+          ? { tipo, docenteId:a.docenteId ?? '-' } : { tipo }) },
       orderBy: [{ tipo: 'asc' }, { anio: 'desc' }, { folio: 'desc' }], take: 500,
       select: { id: true, tipo: true, anio: true, mes: true, folio: true, docenteId: true, corte: true, estado: true, plantilla: true, huella: true, emitido: true,
         cierreRevision: true, rectificaId: true, motivo: true, anuladoEn: true, motivoAnulacion: true, error: true,
@@ -129,14 +155,20 @@ export class EmisionesService {
         archivo: { select: { sha256: true, tamanio: true } }, docente: { select: { apellido: true, nombre: true } } },
     });
     // Discontinuidades de folio por serie: se informan, no se asume numeración sin huecos.
-    const series = await this.prisma.secuenciaDocumento.findMany({ where: { institucionId: a.institucionId, tipo: { in: tipos.map((t) => `EMISION_${t}`) } } });
-    const huecos = series.map((serie) => ({ ...serie, tipo: serie.tipo.replace('EMISION_', '') })).map((s) => {
-      const usados = new Set(filas.filter((d) => d.tipo === s.tipo && d.anio === s.anio).map((d) => d.folio));
+    const seriesVisibles = tipos.filter(t => t !== 'CONSTANCIA' || tienePermiso(a,P.DOCENTES_VER));
+    const series = await this.prisma.secuenciaDocumento.findMany({ where: { institucionId: a.institucionId, tipo: { in: seriesVisibles.flatMap(t => [serie(t,false),serie(t,true)]) } } });
+    // No calcular huecos sobre un listado filtrado por mes, agente o límite de página.
+    const folios = await this.prisma.documentoEmitido.findMany({ where: { institucionId:a.institucionId, tipo:{in:seriesVisibles} },
+      select: { tipo:true, anio:true, folio:true } });
+    const huecos = series.map((serie) => ({ ...serie, tipo: serie.tipo.replace(/^EMISION_(MUESTRA_)?/, '') })).map((s) => {
+      const usados = new Set(folios.filter((d) => d.tipo === s.tipo && d.anio === s.anio).map((d) => d.folio));
       const faltan = [];
       for (let i = 1; i <= s.ultimo && faltan.length < 50; i++) if (!usados.has(i)) faltan.push(i);
       return { tipo: s.tipo, anio: s.anio, ultimo: s.ultimo, faltan };
     }).filter((h) => h.faltan.length);
-    return { documentos: filas.map((d) => ({ ...d, vigente: d.estado === 'LISTO' && !d.rectificacion })), huecos };
+    const muestras = new Set((await this.prisma.documentoEmitido.findMany({ where: { institucionId:a.institucionId, id:{in:filas.map(d=>d.id)},
+      snapshot:{path:['acreditacion','muestra'],equals:true} }, select:{id:true} })).map(d=>d.id));
+    return { documentos: filas.map((d) => ({ ...d, muestra:muestras.has(d.id), legado: ![PLANTILLA_IL,PLANTILLA_CONSTANCIA].includes(d.plantilla), vigente: d.estado === 'LISTO' && !d.rectificacion })), huecos };
   }
 
   async detalle(a: Actor, id: string) {
@@ -182,40 +214,13 @@ export class EmisionesService {
 
   // ─────────── Catálogo IL acreditado ───────────
 
-  catalogo(a: Actor, planilla?: string) {
+  async catalogo(a: Actor, planilla?: string) {
     if (!tienePermiso(a, P.REPORTES_VER) && !tienePermiso(a, P.DOCUMENTOS_CATALOGO)) throw new ForbiddenException();
-    return this.prisma.articuloIL.findMany({ where: { institucionId: a.institucionId, planilla },
+    const filas = await this.prisma.articuloIL.findMany({ where: { institucionId: a.institucionId, planilla },
       orderBy: [{ planilla: 'asc' }, { codigo: 'asc' }, { vigenciaDesde: 'desc' }],
-      include: { acreditadoPor: { select: { email: true } } } });
-  }
-
-  async acreditar(a: Actor, dto: { planilla: string; codigo: string; articulo: string; vigenciaDesde: string; fuente: string }) {
-    this.exigir(a, P.DOCUMENTOS_CATALOGO);
-    const planilla = dto.planilla as PlanillaIL;
-    if (!AGRUPACIONES_IL[planilla]) throw new BadRequestException('Planilla inexistente');
-    if (!AGRUPACIONES_IL[planilla].includes(agrupacionDe(dto.codigo))) throw new BadRequestException(`El código ${dto.codigo} no corresponde a esa planilla`);
-    if (!claveArticulo(dto.articulo) || dto.fuente.trim().length < 5) throw new BadRequestException('Indique el artículo y la fuente normativa (instrumento, versión y fecha)');
-    const existe = await this.prisma.varianteLicencia.findFirst({ where: { codigo: dto.codigo }, select: { id: true } });
-    if (!existe) throw new BadRequestException(`El código ${dto.codigo} no existe en el nomenclador`);
-    const r = await this.prisma.articuloIL.create({ data: { institucionId: a.institucionId, planilla, codigo: dto.codigo, articulo: dto.articulo.trim(),
-      vigenciaDesde: fechaCivil(dto.vigenciaDesde), fuente: dto.fuente.trim(), acreditadoPorId: a.usuarioId } }).catch((e) => {
-      if (String(e?.message).includes('Vigencia superpuesta')) throw new ConflictException('Ya hay una referencia vigente para ese código: cierre su vigencia primero');
-      throw e;
-    });
-    await this.auditoria.registrar(a, 'ARTICULO_IL_ACREDITADO', 'articulo_il', r.id, null, { planilla, codigo: r.codigo, articulo: r.articulo, fuente: r.fuente });
-    return r;
-  }
-
-  async cerrarVigencia(a: Actor, id: string, hasta: string) {
-    this.exigir(a, P.DOCUMENTOS_CATALOGO);
-    const r = await this.prisma.articuloIL.findFirst({ where: { id, institucionId: a.institucionId } });
-    if (!r) throw new NotFoundException('Referencia inexistente');
-    const fin = fechaCivil(hasta);
-    if (r.vigenciaHasta) throw new ConflictException('La referencia ya tiene vigencia cerrada');
-    if (fin < r.vigenciaDesde) throw new BadRequestException('El cierre no puede ser anterior al inicio de vigencia');
-    const n = await this.prisma.articuloIL.update({ where: { id }, data: { vigenciaHasta: fin } });
-    await this.auditoria.registrar(a, 'ARTICULO_IL_CERRADO', 'articulo_il', id, { vigenciaHasta: null }, { vigenciaHasta: hasta });
-    return n;
+      include: { revisiones: { where: { siguiente:null }, select: { id:true, estado:true, sintetica:true } } } });
+    return filas.map(({ revisiones, ...r }) => ({ ...r, revision: revisiones[0] ?? null,
+      estado: revisiones[0]?.estado ?? 'PENDIENTE_REVISION' }));
   }
 
   // ─────────── Internos ───────────
@@ -230,8 +235,8 @@ export class EmisionesService {
     if (!p.rectificaId && p.motivo) throw new BadRequestException('El motivo solo corresponde a una rectificación');
   }
 
-  private async porClave(a: Actor, clave: string, pedido: string) {
-    const d = await this.prisma.documentoEmitido.findUnique({ where: { institucionId_clave: { institucionId: a.institucionId, clave } } });
+  private async porClave(a: Actor, clave: string, pedido: string, tx: Tx = this.prisma) {
+    const d = await tx.documentoEmitido.findUnique({ where: { institucionId_clave: { institucionId: a.institucionId, clave } } });
     if (d && d.pedido !== pedido) throw new ConflictException('Esa clave ya se usó para otra emisión');
     return d;
   }
@@ -258,11 +263,11 @@ export class EmisionesService {
   }
 
   private async crear(tx: Tx, a: Actor, d: { tipo: TipoDocumento; anio: number; mes?: number; docenteId?: string; corte?: Date; cierreId?: string; cierreRevision?: number;
-    plantilla: string; snapshot: object; clave: string; pedido: string; rectificaId?: string; motivo?: string }) {
+    plantilla: string; muestra:boolean; snapshot: object; clave: string; pedido: string; rectificaId?: string; motivo?: string }) {
     // Folio bajo bloqueo de la fila de la serie: único por (institución, tipo, año), nunca se reutiliza.
     // Misma tabla de numeración que el libro de disposiciones, con su propio tipo de serie.
     const [fila] = await tx.$queryRaw<{ ultimo: number }[]>`
-      INSERT INTO "secuencias_documentos"("institucion_id","tipo","anio","ultimo") VALUES (${a.institucionId},${'EMISION_' + d.tipo},${d.anio},1)
+      INSERT INTO "secuencias_documentos"("institucion_id","tipo","anio","ultimo") VALUES (${a.institucionId},${serie(d.tipo, d.muestra)},${d.anio},1)
       ON CONFLICT ("institucion_id","tipo","anio") DO UPDATE SET "ultimo"="secuencias_documentos"."ultimo"+1 RETURNING "ultimo"`;
     const ultimo = Number(fila.ultimo);
     const snapshot = JSON.parse(JSON.stringify(d.snapshot)) as Prisma.InputJsonValue;
@@ -279,7 +284,8 @@ export class EmisionesService {
   /** Dibuja el PDF desde el snapshot. Público para poder simular fallos de render en las pruebas. */
   async renderizar(d: DocumentoEmitido): Promise<Buffer> {
     if (huella(d.snapshot) !== d.huella) throw new Error('El snapshot no coincide con su huella');
-    const opciones = { margin: 28, fecha: d.emitido };
+    const acreditacion = (d.snapshot as Prisma.JsonObject).acreditacion as Prisma.JsonObject | undefined;
+    const opciones = { margin: 28, fecha: d.emitido, muestra: acreditacion?.muestra === true };
     if (d.tipo === 'CONSTANCIA') {
       const s = d.snapshot as unknown as SnapshotConstancia;
       const ref = `Folio N° ${d.folio}/${d.anio}${s.rectifica ? ` · rectifica folio N° ${s.rectifica.folio}` : ''} · plantilla ${d.plantilla} · huella ${d.huella.slice(0, 16)}`;
@@ -292,10 +298,16 @@ export class EmisionesService {
 
   /** Genera y guarda el archivo de una emisión PENDIENTE o en ERROR. Nunca marca LISTO si la escritura falló. */
   private async finalizar(a: Actor, d: DocumentoEmitido) {
+    this.puedeVer(a, d);
     if (d.estado === 'PENDIENTE' || d.estado === 'ERROR') {
+      const control = (d.snapshot as Prisma.JsonObject).acreditacion as Prisma.JsonObject | undefined;
+      if (!control || (!control.habilitada && !control.muestra) || (control.muestra && process.env.NODE_ENV !== 'test'))
+        throw new ConflictException('Emisión pendiente sin acreditación aplicable. Requiere revisión institucional');
       try {
         const buffer = await this.renderizar(d);
         await this.prisma.$transaction(async (tx) => {
+          const [actual] = await tx.$queryRaw<{version:number}[]>`SELECT version FROM "DocumentoEmitido" WHERE id=${d.id} FOR UPDATE`;
+          if (actual.version !== d.version) return;
           const archivo = await this.archivos.guardarGenerado(a.institucionId, a.usuarioId, buffer, `${d.tipo}-${d.anio}-${d.folio}.pdf`, tx);
           const n = await tx.documentoEmitido.updateMany({ where: { id: d.id, version: d.version, estado: d.estado },
             data: { estado: 'LISTO', archivoId: archivo.id, error: null, version: d.version + 1 } });

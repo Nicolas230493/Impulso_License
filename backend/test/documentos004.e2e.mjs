@@ -1,5 +1,6 @@
 // SPEC-004 por HTTP: vista previa con validación, borrador, emisión con folio sobre un mes cerrado sin novedades
 // (junio de 2011 del seed sintético), descarga verificada por hash, permisos, rectificación, anulación e idempotencia.
+import fixtures from './acreditacion004b.cjs';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {loginCompleto} from './primer-ingreso.mjs';
@@ -38,10 +39,10 @@ const borrador=await binario(t.secretaria,'/secretaria/documentos/il/il2/pdf?ani
 assert.equal(borrador.status,200); assert.match(borrador.headers.get('content-disposition'),/BORRADOR/);
 console.log('✔ borrador PDF');
 
-// Catálogo: la secretaría consulta pero no acredita; la administración acredita con fuente.
+// El alta directa de referencias fue retirada. Ni administración ni secretaría reciben facultades nuevas.
 await verificar(t.secretaria,'GET','/secretaria/catalogo-il?planilla=IL2');
-await verificar(t.secretaria,'POST','/secretaria/catalogo-il',{planilla:'IL2',codigo:'2.1.1',articulo:'1',vigenciaDesde:'2011-01-01',fuente:'Sin permiso'},403);
-await verificar(t.admin,'POST','/secretaria/catalogo-il',{planilla:'IL2',codigo:'2.1.1',articulo:'1',vigenciaDesde:'2011-01-01'},400);
+await verificar(t.secretaria,'POST','/secretaria/catalogo-il',{planilla:'IL2',codigo:'2.1.1',articulo:'1',vigenciaDesde:'2011-01-01',fuente:'Sin permiso'},404);
+await verificar(t.admin,'POST','/secretaria/catalogo-il',{planilla:'IL2',codigo:'2.1.1',articulo:'1',vigenciaDesde:'2011-01-01'},404);
 await verificar(t.laura,'GET','/secretaria/catalogo-il',undefined,403);
 
 // Emisión: exige clave, mes cerrado y permiso.
@@ -55,8 +56,20 @@ if(junio.estado!=='CERRADO'){
   await verificar(t.secretaria,'POST','/cierres/preflight',{anio:2011,mes:6});
   await verificar(t.secretaria,'POST','/cierres/cerrar',{anio:2011,mes:6,version:junio.version??0,motivo:'Cierre sintético SPEC-004',confirmarAdvertencias:true},201);
 }
+const intento={anio:2011,mes:6,clave:randomUUID()};
+const bloqueada=await verificar(t.secretaria,'POST','/secretaria/emisiones/il/il2',intento,409);
+assert.equal(bloqueada.codigo,'EMISION_BLOQUEADA');
+assert.equal(bloqueada.conteos.candidatas,0);
+assert.match(bloqueada.puerta.bloqueos.join(' '),/plantilla.*catálogo/);
+await verificar(t.secretaria,'POST','/secretaria/emisiones/il/il2',{...intento,habilitada:true},400);
+await verificar(t.admin,'POST','/secretaria/acreditaciones',fixtures.evidencia('IL2'),403);
+await verificar(t.secretaria,'POST','/secretaria/acreditaciones/'+randomUUID()+'/decisiones',{estado:'ACREDITADA',fundamento:'Sin permiso'},403);
+await fixtures.escenarioHttp();
+const catalogo=await verificar(t.secretaria,'GET','/secretaria/catalogo-il?planilla=IL2');
+assert(catalogo.some(c=>c.codigo==='002/A'&&c.estado==='ACTIVA'&&c.revision.sintetica));
 const clave=randomUUID();
 const e1=await verificar(t.secretaria,'POST','/secretaria/emisiones/il/il2',{anio:2011,mes:6,clave},201);
+assert.equal(e1.snapshot.acreditacion.muestra,true);
 assert.deepEqual([e1.estado,e1.folio,e1.snapshot.filas.length,e1.snapshot.conteos.candidatas],['LISTO',1,0,0]);
 const again=await verificar(t.secretaria,'POST','/secretaria/emisiones/il/il2',{anio:2011,mes:6,clave},201);
 assert.equal(again.id,e1.id,'reintento idempotente');

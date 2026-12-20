@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { setTimeout as esperar } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 const suite=process.argv[2];
-assert(['smoke','secretaria','ley647','seguridad','asistencia002','cierre003','integridad-http','documentos004','importacion005b','navegador005b','navegador005b-reproduccion'].includes(suite));
+assert(['smoke','secretaria','ley647','seguridad','asistencia002','cierre003','integridad-http','documentos004','navegador004b','importacion005b','navegador005b','navegador005b-reproduccion'].includes(suite));
 assert.equal(process.env.NODE_ENV,'test');
 const api=process.env.API_URL;
 assert.equal(api,'http://127.0.0.1:'+process.env.PORT+'/api');
@@ -36,6 +36,7 @@ try {
       if(l.startsWith('✘')){mal++;console.log('fallo en comprobación',bien+mal)}
       if(l.includes('reutilizar un refresh token') && l.startsWith('✘')) console.log('rotación: se esperaba 401');
       if(/: 429\b/.test(l))console.log('HTTP 429 durante preparación');
+      if(suite.startsWith('navegador') && /^(?:Error: No se completó el paso|Error: Tiempo agotado en)/.test(l)) console.log(l.slice(0,100));
       if(l.includes('Error:'))console.log('error en prueba');
       // SPEC-005B: líneas informativas redactadas (método, ruta, nombres de campos, estado) y mensajes de aserción sintéticos.
       if(suite.endsWith('005b') || suite.startsWith('navegador005b')){ if(l.startsWith('  ')&&!l.startsWith('   at ')) console.log(l.slice(0,300)); if(/^(AssertionError|Error)\b/.test(l)) console.log(l.slice(0,300)); }

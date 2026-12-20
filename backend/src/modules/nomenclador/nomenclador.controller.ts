@@ -15,6 +15,12 @@ class ImportarDto {
   @IsOptional() @IsUUID() regimenId?: string;
 }
 
+class ConfirmarImportacionDto extends ImportarDto {
+  @IsUUID() vistaId: string;
+  @IsDateString({ strict:true }) vigenciaDesde: string;
+  @IsString() @MaxLength(200) fuente: string;
+}
+
 class NuevaReglaDto {
   @IsDateString() vigenciaDesde: string;
   @IsDefined() @IsObject() definicion: Record<string, unknown>;
@@ -51,7 +57,7 @@ export class NomencladorController {
   vistaPrevia(@ActorActual() a: Actor, @Body() dto: ImportarDto, @UploadedFile() file?: ArchivoSubido) { return this.svc.vistaPrevia(a, file, dto.regimenId); }
 
   @Post('importar') @HttpCode(200) @RequierePermisos(P.NOMENCLADOR_GESTIONAR) @SubirArchivo()
-  importar(@ActorActual() a: Actor, @Body() dto: ImportarDto, @UploadedFile() file?: ArchivoSubido) { return this.svc.aplicar(a, file, dto.regimenId); }
+  importar(@ActorActual() a: Actor, @Body() dto: ConfirmarImportacionDto, @UploadedFile() file?: ArchivoSubido) { return this.svc.aplicar(a, file, dto); }
 
   @Get('variantes/:id/reglas') @RequierePermisos(P.NOMENCLADOR_GESTIONAR, P.CATALOGO_GESTIONAR)
   reglasDeVariante(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.svc.reglas(a, id); }

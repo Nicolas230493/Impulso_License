@@ -4,8 +4,9 @@ import { Actor, ActorActual } from '../../../common/actor';
 import { RequierePermisos } from '../../../common/decoradores';
 import { P } from '../../../common/permisos';
 import { ExponeEntidad } from '../../../common/sensitive/sensitive.module';
+import { AcreditacionService } from './acreditacion.service';
 import { EmisionesService } from './emisiones.service';
-import { AnulacionDto, ArticuloILDto, CierreVigenciaDto, EmisionConstanciaDto, EmisionILDto } from './emisiones.dto';
+import { AnulacionDto, PrepararRevisionDto, DecisionDocumentalDto, EmisionConstanciaDto, EmisionILDto } from './emisiones.dto';
 
 const planillaIL = (p: string) => {
   const k = p.toUpperCase().replace('-0', '').replace('-', '');
@@ -18,7 +19,7 @@ const entero = (v?: string) => (v == null || v === '' ? undefined : Number.isInt
 @Controller('secretaria')
 @ExponeEntidad('solicitud')
 export class EmisionesController {
-  constructor(private emisiones: EmisionesService) {}
+  constructor(private emisiones: EmisionesService, private acreditacion: AcreditacionService) {}
 
   @Get('emisiones')
   listar(@ActorActual() a: Actor, @Query('tipo') tipo?: string, @Query('anio') anio?: string, @Query('mes') mes?: string,
@@ -54,9 +55,24 @@ export class EmisionesController {
 
   @Get('catalogo-il') catalogo(@ActorActual() a: Actor, @Query('planilla') planilla?: string) { return this.emisiones.catalogo(a, planilla); }
 
-  @Post('catalogo-il') @RequierePermisos(P.DOCUMENTOS_CATALOGO)
-  acreditar(@ActorActual() a: Actor, @Body() dto: ArticuloILDto) { return this.emisiones.acreditar(a, dto); }
+  @Get('acreditaciones')
+  historial(@ActorActual() a: Actor, @Query('tipo') tipo?: string) { return this.acreditacion.historial(a, tipo); }
 
-  @Post('catalogo-il/:id/cerrar') @HttpCode(200) @RequierePermisos(P.DOCUMENTOS_CATALOGO)
-  cerrar(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CierreVigenciaDto) { return this.emisiones.cerrarVigencia(a, id, dto.vigenciaHasta); }
+  @Get('acreditaciones/contexto/:tipo') @RequierePermisos(P.DOCUMENTOS_PREPARAR)
+  contexto(@ActorActual() a: Actor, @Param('tipo') tipo: PrepararRevisionDto['tipo']) {
+    return this.acreditacion.contexto(a, tipo);
+  }
+
+  @Post('acreditaciones') @RequierePermisos(P.DOCUMENTOS_PREPARAR)
+  preparar(@ActorActual() a: Actor, @Body() dto: PrepararRevisionDto) { return this.acreditacion.preparar(a, dto); }
+
+  @Post('acreditaciones/:id/decisiones')
+  decidir(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DecisionDocumentalDto) {
+    return this.acreditacion.decidir(a, id, dto);
+  }
+
+  @Get('documentos/constancia/:id/control') @RequierePermisos(P.DOCUMENTOS_EMITIR)
+  control(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Query('corte') corte?: string) {
+    return this.emisiones.controlConstancia(a, id, corte);
+  }
 }

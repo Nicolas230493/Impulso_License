@@ -101,11 +101,11 @@ export class SecretariaController {
   // ── Documentos ──
   @Get('documentos/il/:planilla') @RequierePermisos(P.REPORTES_VER)
   il(@ActorActual() a: Actor, @Param('planilla') planilla: string, @Query('anio') anio?: string, @Query('mes') mes?: string) {
-    return this.documentos.il(a, planillaIL(planilla), Number(anio) || mesActual().anio, Number(mes) || mesActual().mes);
+    return this.documentos.il(a, planillaIL(planilla), Number(anio ?? mesActual().anio), Number(mes ?? mesActual().mes));
   }
   @Get('documentos/il/:planilla/pdf') @RequierePermisos(P.REPORTES_VER)
   async ilPdf(@ActorActual() a: Actor, @Param('planilla') planilla: string, @Res() res: Response, @Query('anio') anio?: string, @Query('mes') mes?: string) {
-    enviar(res, await this.documentos.ilPdf(a, planillaIL(planilla), Number(anio) || mesActual().anio, Number(mes) || mesActual().mes));
+    enviar(res, await this.documentos.ilPdf(a, planillaIL(planilla), Number(anio ?? mesActual().anio), Number(mes ?? mesActual().mes)));
   }
   @Get('documentos/planilla-mensual/tramos') @RequierePermisos(P.REPORTES_VER)
   tramos(@ActorActual() a:Actor,@Query('anio') anio:string,@Query('mes') mes:string,@Query('pagina') pagina='1'){

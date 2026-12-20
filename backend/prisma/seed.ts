@@ -14,7 +14,7 @@
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
-import { PERMISOS, P } from '../src/common/permisos';
+import { PERMISOS, P, permisosIniciales } from '../src/common/permisos';
 import { MENSAJE_PASSWORD, passwordValida } from '../src/modules/auth/auth.dto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -51,7 +51,7 @@ function cuil(prefijo: string, dni: string) {
 }
 
 const ROLES: Record<string, { nombre: string; descripcion: string; permisos: string[] }> = {
-  ADMIN: { nombre: 'Administrador del sistema', descripcion: 'Acceso total a la configuración', permisos: Object.values(P) },
+  ADMIN: { nombre: 'Administrador del sistema', descripcion: 'Acceso total a la configuración', permisos: permisosIniciales },
   DOCENTE: { nombre: 'Docente', descripcion: 'Consulta su legajo y presenta solicitudes', permisos: [P.LICENCIAS_SOLICITAR] },
   SECRETARIA: {
     nombre: 'Secretaría',

@@ -1,3 +1,4 @@
+import { Acreditaciones } from './Acreditaciones';
 import Conciliacion from './Conciliacion';
 import Cierres from './Cierres';
 import { TramosMensuales } from './Tramos';
@@ -9,19 +10,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
 import { api, descargar, mensajesError } from '@/services/api';
 import { useAuth } from '@/hooks/useAuth';
-import { P } from '@/utils/permisos';
+import { P, permisosDocumentales } from '@/utils/permisos';
 import { Alerta, Boton, Campo, Cargando, Encabezado, Input, Insignia, Modal, Select, Tabla, Tarjeta } from '@/components/ui';
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const fecha = (s?: string | null) => (s ? new Date(s).toLocaleDateString('es-AR', { timeZone: 'UTC' }) : '');
 
-type Pestana = 'tablero' | 'documentos' | 'actas' | 'cierres' | 'importacion' | 'conciliacion' | 'estructura';
+type Pestana = 'tablero' | 'acreditaciones' | 'documentos' | 'actas' | 'cierres' | 'importacion' | 'conciliacion' | 'estructura';
 
 export default function Secretaria() {
   const { puede } = useAuth();
   const pestanas: { id: Pestana; texto: string; ver: boolean }[] = [
     { id: 'tablero', texto: 'Trámites', ver: puede(P.LICENCIAS_REVISAR, P.LICENCIAS_VER_TODAS) },
     { id: 'documentos', texto: 'IL-01 / IL-02 y planillas', ver: puede(P.REPORTES_VER) },
+    { id: 'acreditaciones', texto:'Acreditaciones', ver:puede(...permisosDocumentales) },
     { id: 'actas', texto: 'Actas de inasistencia', ver: puede(P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR) },
     { id: 'cierres', texto: 'Cierre mensual', ver: puede(P.CIERRES_VER, P.CIERRES_CERRAR, P.CIERRES_REABRIR) },
     { id: 'importacion', texto: 'Importación', ver: puede(P.DOCENTES_GESTIONAR) },
@@ -43,6 +45,7 @@ export default function Secretaria() {
       </div>
       {sel === 'tablero' && <TableroTramites />}
       {sel === 'documentos' && <Documentos />}
+      {sel === 'acreditaciones' && <Acreditaciones />}
       {sel === 'actas' && <Actas />}
       {sel === 'cierres' && <Cierres />}
       {sel === 'importacion' && <Importacion />}
@@ -120,7 +123,7 @@ function Documentos() {
         {error && <div className="mt-3"><Alerta mensajes={error} /></div>}
       </Tarjeta>
       <TramosMensuales key={anio+'-'+mes} anio={anio} mes={mes}/>
-      <DocumentosOficiales anio={anio} mes={mes} planilla={planilla} />
+      <DocumentosOficiales key={[anio,mes,planilla].join('-')} anio={anio} mes={mes} planilla={planilla} />
     </div>
   );
 }

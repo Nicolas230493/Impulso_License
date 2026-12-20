@@ -10,6 +10,9 @@ import { segmentar, ambiguo } from '../../cargos/tramos';
  *   ACREDITADO (ArticuloIL, con fuente y vigencia a la fecha de inicio). Nunca el mismo valor en ambos lados.
  * - Cada candidata queda VALIDA, ADVERTENCIA u OBSERVADA (bloqueante) con hallazgos por campo. Nada se completa por defecto.
  */
+import { BadRequestException } from '@nestjs/common';
+import { huella } from '../../cierres/cierres.service';
+import { PLANTILLA_IL, puertaDocumental, referencia, vigente } from './acreditacion.service';
 import { EstadoSolicitud, Prisma } from '@prisma/client';
 import { formatoISO } from '../../../common/fechas';
 import { intervaloEfectivo } from '../../cierres/periodo';
@@ -22,8 +25,7 @@ export const TITULOS_IL: Record<PlanillaIL, string> = {
   IL1: 'IL-01 · Informe mensual de licencias por enfermedad',
   IL2: 'IL-02 · Informe mensual de licencias, permisos, inasistencias y sanciones',
 };
-/** Versión de la plantilla y de las reglas de validación con que se arma cada fila. */
-export const PLANTILLA_IL = 'il-v2';
+
 const OTORGADAS: EstadoSolicitud[] = ['AUTORIZADA', 'FINALIZADA', 'INTERRUMPIDA', 'CANCELADA_CESE'];
 
 export interface FilaIL {
@@ -48,6 +50,7 @@ export type Nivel = 'BLOQUEANTE' | 'ADVERTENCIA';
 export interface Hallazgo { campo: string; nivel: Nivel; mensaje: string; fuente: string; accion: string }
 export interface CandidataIL {
   id: string; solicitudId: string; designacionId: string | null; numero: string; docente: string;
+  referencia?: ReturnType<typeof referencia> & { version: number; reglaId: string; reglaVersion: number; regimenId: string; escalafon: string };
   estado: 'VALIDA' | 'ADVERTENCIA' | 'OBSERVADA'; hallazgos: Hallazgo[]; fila: FilaIL;
 }
 
@@ -62,6 +65,7 @@ export interface DatosFila {
   continua: boolean;
   /** IL-01 sin período de Reconocimientos Médicos o sin dictamen favorable. */
   sinRM: boolean;
+  agrupacion?: number;
   codigo: string | null;
   /** Artículo registrado (encuadre legal de la variante del nomenclador). */
   articulo: string | null;
@@ -90,15 +94,15 @@ export function validarFilaIL(d: DatosFila): Hallazgo[] {
   if (d.planilla === 'IL1' && d.sinRM) b('desde', 'Sin período de Reconocimientos Médicos (SR-01) o sin dictamen favorable', 'Dictamen de RM', 'Cargar el dictamen y su período');
   else if (!fechaValida(d.desde)) b('desde', 'Fecha desde desconocida o inválida', 'Solicitud / dictamen', 'Revisar la fecha de inicio');
   if (!(d.planilla === 'IL1' && d.sinRM)) {
-    if (!d.continua && !fechaValida(d.hasta)) b('hasta', 'Fecha hasta desconocida o inválida', 'Solicitud / dictamen', 'Revisar la fecha de fin');
-    else if (!d.continua && fechaValida(d.desde) && d.hasta! < d.desde!) b('hasta', 'La fecha hasta es anterior a la fecha desde', 'Solicitud / dictamen', 'Revisar el período');
+    if ((!d.continua || d.planilla === 'IL1') && !fechaValida(d.hasta)) b('hasta', 'Fecha hasta desconocida o inválida', 'Solicitud / dictamen', 'Revisar la fecha de fin');
+    else if ((!d.continua || d.planilla === 'IL1') && fechaValida(d.desde) && d.hasta! < d.desde!) b('hasta', 'La fecha hasta es anterior a la fecha desde', 'Solicitud / dictamen', 'Revisar el período');
   }
   if (d.planilla === 'IL1' && !d.continua && !fechaValida(d.establecimientoHasta))
     b('establecimientoHasta', 'Fecha hasta del establecimiento desconocida', 'Concesión institucional', 'Revisar la solicitud autorizada');
-  if (!d.codigo) b('codigoLicencia', 'Sin código del nomenclador', 'Variante de la solicitud', 'Encuadrar la solicitud');
-  else if (!AGRUPACIONES_IL[d.planilla].includes(agrupacionDe(d.codigo)))
+  if (!d.codigo?.trim()) b('codigoLicencia', 'Sin código del nomenclador', 'Variante de la solicitud', 'Encuadrar la solicitud');
+  else if (!AGRUPACIONES_IL[d.planilla].includes(d.agrupacion ?? agrupacionDe(d.codigo)))
     b('codigoLicencia', `El código ${d.codigo} no corresponde al ${d.planilla === 'IL1' ? 'IL-01' : 'IL-02'}`, 'Nomenclador', 'Revisar el encuadre');
-  if (!d.articulo?.trim()) b('articulo', 'Sin artículo registrado para el código', 'Nomenclador', 'Completar el encuadre legal de la variante');
+  if (!claveArticulo(d.articulo)) b('articulo', 'Sin artículo registrado para el código', 'Nomenclador', 'Completar el encuadre legal de la variante');
   else if (d.codigo && !d.referencia)
     b('articulo', `El código ${d.codigo} no tiene artículo acreditado en el catálogo IL a la fecha de inicio`, 'Catálogo IL', 'Acreditar el artículo con su fuente normativa');
   else if (d.referencia && claveArticulo(d.articulo) !== claveArticulo(d.referencia.articulo))
@@ -108,15 +112,20 @@ export function validarFilaIL(d: DatosFila): Hallazgo[] {
     b('revista', 'La revista, las horas o el cargo cambian durante la licencia y la regla de presentación (fila por tramo o agrupada) no está aprobada',
       'Historia laboral', 'Definir la regla institucional o revisar los tramos');
   else if (!d.revista) b('revista', 'Situación de revista sin acreditar', 'Historia laboral', 'Acreditar el período laboral');
+  else if (!['TITULAR','INTERINO','SUPLENTE'].includes(d.revista))
+    b('revista', 'Revista sin equivalencia T/I/S acreditada', 'Historia laboral', 'Solicitar criterio de presentación');
   else if (d.revistasVariante.length && !d.revistasVariante.includes(d.revista))
     b('revista', `El código ${d.codigo} no corresponde a la revista ${d.revista.toLowerCase()}`, 'Nomenclador', 'Revisar el encuadre o la revista');
   // Personal administrativo o de servicios: el instructivo pide omitir el código. No se inventa "0".
   if (d.escalafon === 'NO_DOCENTE') {
     if (d.codigoCargo) h.push({ campo: 'codigoCargo', nivel: 'ADVERTENCIA', mensaje: `Cargo no docente: se omite el código ${d.codigoCargo}`, fuente: 'Catálogo de cargos', accion: 'Verificar el escalafón del cargo' });
-  } else if (!d.codigoCargo)
+  } else if (d.escalafon !== 'DOCENTE' && d.codigoCargo)
+    b('codigoCargo', 'Falta acreditar el escalafón del cargo', 'Catálogo de cargos', 'Confirmar escalafón');
+  else if (!d.codigoCargo?.trim())
     b('codigoCargo', d.escalafon === 'DOCENTE' ? `El cargo "${d.cargo}" no tiene código oficial` : `El cargo "${d.cargo}" no tiene código ni escalafón acreditado`,
       'Catálogo de cargos', 'Cargar el código oficial o el escalafón del cargo');
-  if (!d.instrumento) b('instrumento', 'Sin instrumento legal (disposición o resolución)', 'Instrumentos de la solicitud', 'Registrar el instrumento');
+  if (!d.instrumento || !/^[DR] \S/.test(d.instrumento) || /^[DR] (?:\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{4})(?:T.*)?$/.test(d.instrumento))
+    b('instrumento', 'Instrumento legal ausente, ambiguo o con número inválido', 'Instrumentos de la solicitud', 'Registrar el instrumento');
   if (d.cruzaMes) h.push({ campo: 'hasta', nivel: 'ADVERTENCIA', mensaje: 'Continúa en meses siguientes: se informa solo en el mes de inicio', fuente: 'Criterio IL', accion: 'Ninguna' });
   return h;
 }
@@ -125,52 +134,74 @@ const dmy = (f: Date | null) => (f ? `${String(f.getUTCDate()).padStart(2, '0')}
 const estadoDe = (h: Hallazgo[]) => (h.some((x) => x.nivel === 'BLOQUEANTE') ? 'OBSERVADA' : h.length ? 'ADVERTENCIA' : 'VALIDA');
 
 export async function construirIL(db: Db, institucionId: string, planilla: PlanillaIL, anio: number, mes: number) {
+  if (!Number.isInteger(anio) || anio < 2000 || anio > 2100 || !Number.isInteger(mes) || mes < 1 || mes > 12)
+    throw new BadRequestException('Mes o año inválidos');
   const desde = new Date(Date.UTC(anio, mes - 1, 1)), hasta = new Date(Date.UTC(anio, mes, 0));
-  const [institucion, cierre, catalogo, sols] = await Promise.all([
+  const [institucion, cierre, sols] = await Promise.all([
     db.institucion.findUniqueOrThrow({ where: { id: institucionId } }),
     db.cierreMensual.findUnique({ where: { institucionId_anio_mes: { institucionId, anio, mes } } }),
-    db.articuloIL.findMany({ where: { institucionId, planilla } }),
     db.solicitudLicencia.findMany({
-      where: { institucionId, estado: { in: OTORGADAS }, fechaDesde: { gte: desde, lte: hasta }, motivoNomenclador: { agrupacion: { in: AGRUPACIONES_IL[planilla] } } },
+      where: { institucionId, estado: { in: OTORGADAS }, fechaDesde: { gte: desde, lte: hasta }, OR: [
+        { motivoId: null }, { motivoNomenclador: { planillaIL: planilla } },
+        { motivoNomenclador: { agrupacion: { in: AGRUPACIONES_IL[planilla] } } },
+      ] },
       select: {
-        id: true, numero: true, estado: true, docenteId: true, fechaDesde: true, fechaHasta: true, continua: true, diasComputados: true,
+        id: true, numero: true, version: true, estado: true, docenteId: true, fechaDesde: true, fechaHasta: true, continua: true, diasComputados: true,
         reincorporacion: { select: { fechaEfectiva: true } },
         incidencias: { where: { estado: { in: ['PENDIENTE', 'EN_REVISION'] } }, select: { id: true }, take: 1 },
-        docente: { select: { dni: true, sexo: true, apellido: true, apellidoSoltera: true, nombre: true } },
-        motivoNomenclador: { select: { agrupacion: true } },
+        docente: { select: { institucionId: true, dni: true, sexo: true, apellido: true, apellidoSoltera: true, nombre: true } },
+        motivoNomenclador: { select: { id:true, planillaIL:true, agrupacion:true, regimenId:true } },
         designaciones: {
           orderBy: { designacionId: 'asc' },
           select: {
-            designacionId: true, revista: true,
-            variante: { select: { codigo: true, encuadreLegal: true, revistas: true } },
-            designacion: { select: { docenteId: true, periodos: { orderBy: { alta: 'asc' } }, cargo: { select: { nombre: true, codigoOficial: true, tipo: true, escalafon: true } } } },
+            designacionId: true, reglaId: true, revista: true,
+            variante: { select: { id:true, motivoId:true, codigo: true, encuadreLegal: true, revistas: true } },
+            designacion: { select: { docenteId: true, periodos: { orderBy: { alta: 'asc' } }, cargo: { select: { institucionId:true, nombre: true, codigoOficial: true, tipo: true, escalafon: true } } } },
           },
         },
-        instrumentos: { select: { tipo: true, numero: true, favorable: true }, orderBy: { createdAt: 'asc' } },
-        reconocimientos: { select: { desde: true, hasta: true }, orderBy: { createdAt: 'desc' } },
+        instrumentos: { where:{institucionId}, select: { id:true, tipo: true, numero: true, favorable: true, emisor:true }, orderBy: { createdAt: 'asc' } },
+        reconocimientos: { where:{institucionId}, select: { instrumentoId:true, desde: true, hasta: true }, orderBy: { createdAt: 'desc' } },
       },
       orderBy: [{ fechaDesde: 'asc' }, { numero: 'asc' }],
     }),
   ]);
+  const { articulos, puerta } = await puertaDocumental(db, institucion, planilla, desde, hasta);
+  const revision = cierre?.estado === 'CERRADO' && cierre.revision > 0
+    ? await db.cierreRevision.findUnique({ where: { cierreId_revision: { cierreId:cierre.id, revision:cierre.revision } } }) : null;
+  if (!revision) puerta.bloqueos.push('El mes debe estar cerrado con revisión vigente');
+  else {
+    type LicenciaCierre = { id:string; version:number; mesInicioIL:boolean; planillaIL:string; reglas:{designacionId:string; reglaId:string|null}[] };
+    const licencias = (revision.resumen as {licencias?:LicenciaCierre[]}).licencias;
+    const esperadas = licencias?.filter(l => l.mesInicioIL && l.planillaIL === planilla);
+    const actuales = sols.filter(s => intervaloEfectivo(s, s.reincorporacion?.fechaEfectiva));
+    if (!esperadas || huella(revision.resumen) !== revision.huella || esperadas.length !== actuales.length ||
+        esperadas.some(l => !actuales.some(s => s.id === l.id && l.version === s.version &&
+          l.reglas.length === s.designaciones.length && l.reglas.every((r,i) => r.designacionId === s.designaciones[i].designacionId && r.reglaId === s.designaciones[i].reglaId))))
+      puerta.bloqueos.push('El informe difiere de la revisión del cierre. Revise el período');
+  }
   const candidatas: CandidataIL[] = [];
   const vacia: Omit<FilaIL, 'solicitudId'> = { dni: '', sexo: '', apellidoNombre: '', codigoCargo: '', descripcionCargo: '', revista: '', codigoLicencia: '', articulo: '', sancion: '', instrumento: '', desde: '', hasta: '', establecimientoHasta: '' };
   for (const s of sols) {
     // Mismo criterio que el cierre (SPEC-003): solo licencias con días efectivos.
     if (!intervaloEfectivo(s, s.reincorporacion?.fechaEfectiva)) continue;
+    if (s.docente.institucionId !== institucionId) {
+      puerta.bloqueos.push('Hay una solicitud con un vínculo institucional incompatible');
+      continue;
+    }
     const apellido = s.docente.apellidoSoltera || s.docente.apellido;
     const nombre = `${apellido}, ${s.docente.nombre}`;
-    if (!s.designaciones.length || s.incidencias.length || s.designaciones.some((v) => v.designacion.docenteId !== s.docenteId)) {
+    if (!s.motivoNomenclador || s.motivoNomenclador.planillaIL !== planilla || !s.designaciones.length || s.incidencias.length || s.designaciones.some((v) => v.designacion.docenteId !== s.docenteId || v.designacion.cargo.institucionId !== institucionId || v.variante?.motivoId !== s.motivoNomenclador?.id)) {
       candidatas.push({ id: `${s.id}:`, solicitudId: s.id, designacionId: null, numero: s.numero, docente: nombre, estado: 'OBSERVADA',
-        hallazgos: [{ campo: 'cobertura', nivel: 'BLOQUEANTE', mensaje: 'Cobertura laboral pendiente de revisión', fuente: 'Conciliación', accion: 'Resolver el caso en Conciliación' }],
+        hallazgos: [{ campo: 'cobertura', nivel: 'BLOQUEANTE', mensaje: s.motivoNomenclador?.planillaIL === planilla ? 'Cobertura laboral pendiente de revisión' : 'Clasificación IL pendiente o contradictoria', fuente: 'Conciliación', accion: 'Resolver el caso en Conciliación' }],
         fila: { ...vacia, solicitudId: s.id, apellidoNombre: nombre } });
       continue;
     }
-    const disp = s.instrumentos.find((i) => i.tipo === 'DISPOSICION');
-    const res = s.instrumentos.find((i) => i.tipo === 'RESOLUCION');
-    const instrumento = disp ? `D ${disp.numero}` : res ? `R ${res.numero}` : null;
-    const dictamen = s.instrumentos.some((i) => i.tipo === 'DICTAMEN' && i.favorable !== false);
-    const rm = s.reconocimientos[0];
-    const sinRM = planilla === 'IL1' && (!rm || !dictamen);
+    const legales = s.instrumentos.filter(i => i.tipo === 'DISPOSICION' || i.tipo === 'RESOLUCION');
+    const legal = legales.length === 1 ? legales[0] : null;
+    const instrumento = legal?.emisor.trim() ? (legal.tipo === 'DISPOSICION' ? 'D ' : 'R ') + legal.numero.trim() : null;
+    const rm = s.reconocimientos.length === 1 ? s.reconocimientos[0] : null;
+    const dictamen = rm && s.instrumentos.some(i => i.id === rm.instrumentoId && i.tipo === 'DICTAMEN' && i.favorable === true);
+    const sinRM = planilla === 'IL1' && !dictamen;
     // IL-01: el período es el de RM; nunca se reemplaza por el de la solicitud.
     const periodoDesde = planilla === 'IL1' ? rm?.desde ?? null : s.fechaDesde;
     const periodoHasta = planilla === 'IL1' ? rm?.hasta ?? null : s.fechaHasta;
@@ -180,37 +211,49 @@ export async function construirIL(db: Db, institucionId: string, planilla: Plani
       const periodo = tramos[0];
       const v = d.variante;
       const fechaRef = s.fechaDesde;
-      const ref = v ? catalogo.find((c) => c.codigo === v.codigo && c.vigenciaDesde <= fechaRef && (!c.vigenciaHasta || c.vigenciaHasta >= fechaRef)) : undefined;
       const cargo = d.designacion.cargo;
+      const candidatasRef = articulos.filter(r => vigente(r, fechaRef) && r.articulo.codigo === v?.codigo &&
+        r.articulo.regimenId === s.motivoNomenclador?.regimenId && r.articulo.escalafon === cargo.escalafon);
+      const unica = candidatasRef.length === 1 ? candidatasRef[0] : null;
+      const ref = unica && d.reglaId && unica.articulo.reglaId === d.reglaId && unica.articulo.regla?.varianteId === v?.id ? unica.articulo : null;
       const hallazgos = validarFilaIL({
         planilla, dni: s.docente.dni, sexo: s.docente.sexo, desde: periodoDesde, hasta: periodoHasta, establecimientoHasta: s.fechaHasta,
-        continua: s.continua, sinRM, codigo: v?.codigo ?? null, articulo: v?.encuadreLegal ?? null,
+        agrupacion:s.motivoNomenclador.agrupacion, continua: s.continua, sinRM, codigo: v?.codigo ?? null, articulo: v?.encuadreLegal ?? null,
         referencia: ref ? { articulo: ref.articulo, fuente: ref.fuente } : null,
         revista: tramosCambiantes ? null : periodo.revista, revistasVariante: v?.revistas ?? [], tramosCambiantes,
         escalafon: cargo.escalafon, codigoCargo: cargo.codigoOficial, cargo: cargo.nombre, instrumento, cruzaMes: s.fechaHasta > hasta || s.continua,
       });
+      const observar = (campo: string, mensaje: string, fuente: string) => hallazgos.push({ campo, mensaje, fuente, nivel:'BLOQUEANTE', accion:'Revisar la evidencia de origen' });
+      if (candidatasRef.length > 1) observar('articulo','Hay referencias vigentes en conflicto','Catálogo IL');
+      if (unica && !ref) observar('regla','La regla congelada no coincide con la versión acreditada','Nomenclador');
+      if (!apellido.trim() || !s.docente.nombre.trim()) observar('apellidoNombre','Identidad incompleta','Legajo');
+      if (tramos.some(t => t.tipo !== cargo.tipo)) observar('cargo','El tipo de cargo difiere del período histórico','Historia laboral');
       const fila: FilaIL = {
         solicitudId: s.id, dni: s.docente.dni, sexo: s.docente.sexo ?? '', apellidoNombre: nombre,
         codigoCargo: cargo.escalafon === 'NO_DOCENTE' ? '' : cargo.codigoOficial ?? '',
-        descripcionCargo: tramosCambiantes ? '' : cargo.tipo === 'HORAS_CATEDRA' ? `${String(periodo.horas ?? '').padStart(2, '0')} Hs. Cát.` : periodo.cargo ?? cargo.nombre,
-        revista: !tramosCambiantes && periodo.revista ? letraRevista(periodo.revista) : '',
+        descripcionCargo: tramosCambiantes ? '' : periodo.tipo === 'HORAS_CATEDRA' && periodo.horas ? `${periodo.horas} Hs. Cát.` : periodo.cargo ?? '',
+        revista: !tramosCambiantes && periodo.revista && ['TITULAR','INTERINO','SUPLENTE'].includes(periodo.revista) ? letraRevista(periodo.revista) : '',
         codigoLicencia: v?.codigo ?? '', articulo: formatoArticulo(v?.encuadreLegal),
         sancion: s.motivoNomenclador?.agrupacion === 4 ? v?.codigo ?? '' : '',
         instrumento: instrumento ?? '', desde: dmy(periodoDesde), hasta: s.continua && planilla === 'IL2' ? 'continua' : dmy(periodoHasta),
         establecimientoHasta: planilla === 'IL1' ? (s.continua ? 'continua' : dmy(s.fechaHasta)) : '',
       };
       candidatas.push({ id: `${s.id}:${d.designacionId}`, solicitudId: s.id, designacionId: d.designacionId, numero: s.numero, docente: nombre,
+        ...(ref && unica ? { referencia: { ...referencia(unica.revision), version:ref.version, reglaId:ref.reglaId!,
+          reglaVersion:ref.regla!.version, regimenId:ref.regimenId!, escalafon:ref.escalafon! } } : {}),
         estado: estadoDe(hallazgos), hallazgos, fila });
     }
   }
   const incluidas = candidatas.filter((c) => c.estado !== 'OBSERVADA');
   const excluidas = candidatas.filter((c) => c.estado === 'OBSERVADA');
+  if (excluidas.length) puerta.bloqueos.push('Hay ' + excluidas.length + ' candidata(s) observada(s). La emisión oficial no omite filas');
+  puerta.habilitada = !puerta.muestra && !puerta.bloqueos.length;
   const motivos: Record<string, number> = {};
   for (const c of excluidas) for (const h of c.hallazgos.filter((x) => x.nivel === 'BLOQUEANTE')) motivos[h.mensaje] = (motivos[h.mensaje] ?? 0) + 1;
   return {
-    planilla, titulo: TITULOS_IL[planilla], plantilla: PLANTILLA_IL, anio, mes, periodo: `${String(mes).padStart(2, '0')}/${anio}`,
+    puerta, planilla, titulo: TITULOS_IL[planilla], plantilla: PLANTILLA_IL, anio, mes, periodo: `${String(mes).padStart(2, '0')}/${anio}`,
     institucion: { nombre: institucion.nombre, cuof: institucion.cuof, cue: institucion.cue, tituloAutoridad: institucion.tituloAutoridad, nombreAutoridad: institucion.nombreAutoridad },
-    cierre: cierre ? { id: cierre.id, estado: cierre.estado, revision: cierre.revision, version: cierre.version } : null,
+    cierre: cierre ? { id: cierre.id, estado: cierre.estado, revision: cierre.revision, version: cierre.version, huella: revision?.huella } : null,
     candidatas,
     filas: incluidas.map((c) => c.fila),
     // Compatibilidad con la vista anterior: una entrada por candidata excluida con sus mensajes bloqueantes.

@@ -21,15 +21,32 @@ export class AnulacionDto {
   @IsString() @MinLength(5) @MaxLength(500) motivo: string;
 }
 
-export class ArticuloILDto {
-  @IsIn(['IL1', 'IL2']) planilla: string;
-  @Matches(/^\d{1,2}(\.\d{1,3}){1,3}$/, { message: 'Código del nomenclador inválido' }) codigo: string;
-  @IsString() @MinLength(1) @MaxLength(30) articulo: string;
-  @IsDateString() vigenciaDesde: string;
-  /** Instrumento normativo, versión y fecha de la fuente cotejada (p. ej. "Ley 647-E art. 331 · texto cotejado 03/2026"). */
-  @IsString() @MinLength(5) @MaxLength(300) fuente: string;
+/** Una versión material de la fuente, identificable fuera de la aplicación.
+ * Nunca se acepta una URL de descarga, ni una ruta a un archivo del servidor. */
+export class PrepararRevisionDto {
+  @IsIn(['IL1', 'IL2', 'CONSTANCIA']) tipo: 'IL1' | 'IL2' | 'CONSTANCIA';
+  @IsString() @MaxLength(180) titulo: string;
+  @IsString() @MaxLength(150) autoridad: string;
+  @IsString() @MaxLength(180) referencia: string;
+  @IsString() @MaxLength(100) version: string;
+  @IsString() @MaxLength(120) seccion: string;
+  @IsString() @MaxLength(200) ambito: string;
+  @IsString() @MaxLength(180) procedencia: string;
+  @IsString() @MaxLength(500) fundamento: string;
+  @IsDateString() desde: string;
+  @IsOptional() @IsDateString() hasta?: string;
+  @IsString() @MaxLength(60) plantilla: string;
+  @IsString() @MaxLength(120) reglas: string;
+  // Cuando se presenta un artículo se exigen juntos los cuatro campos.
+  @IsOptional() @IsUUID() reglaId?: string;
+  @IsOptional() @IsIn(['DOCENTE','NO_DOCENTE']) escalafon?: string;
+  @IsOptional() @IsString() @MaxLength(50) codigo?: string;
+  @IsOptional() @IsString() @MaxLength(50) articulo?: string;
 }
 
-export class CierreVigenciaDto {
-  @IsDateString() vigenciaHasta: string;
+export class DecisionDocumentalDto {
+  @IsIn(['REVISADA','ACREDITADA','ACTIVA','OBSERVADA','SUSTITUIDA'])
+  estado: 'REVISADA' | 'ACREDITADA' | 'ACTIVA' | 'OBSERVADA' | 'SUSTITUIDA';
+  @IsString() @MaxLength(500) fundamento: string;
+  @IsOptional() @IsDateString() hasta?: string;
 }

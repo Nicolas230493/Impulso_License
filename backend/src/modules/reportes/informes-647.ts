@@ -57,7 +57,7 @@ function planillaIL(planilla: 'IL1' | 'IL2') {
         disposicion: instrumento ? `${instrumento.tipo === 'DISPOSICION' ? 'Disp.' : 'Res.'} ${instrumento.numero}` : '',
         docente: nombre(s.docente), dni: s.docente.dni, legajo: s.docente.legajo,
         designacion: [d.designacion.cargo.nombre, d.designacion.espacio?.nombre, d.designacion.curso?.nombre].filter(Boolean).join(' – '),
-        revista: REVISTA[d.revista ?? d.designacion.situacionRevista] ?? '',
+        revista: d.revista ? REVISTA[d.revista] : '',
         codigo: reservado ? CODIGO_TIPO_RESERVADO : d.variante?.codigo ?? '',
         motivo: reservado ? ETIQUETA_TIPO_RESERVADO : s.motivoNomenclador?.nombre ?? '',
         encuadre: reservado ? '' : d.variante?.encuadreLegal ?? '',
@@ -66,7 +66,7 @@ function planillaIL(planilla: 'IL1' | 'IL2') {
       }));
     });
     return {
-      titulo: `Planilla ${planilla} — ${planilla === 'IL1' ? 'licencias comunes' : 'licencias extraordinarias'}`, parametros,
+      titulo: `BORRADOR NO OFICIAL · Planilla ${planilla} — ${planilla === 'IL1' ? 'licencias comunes' : 'licencias extraordinarias'}`, parametros,
       columnas: [
         { clave: 'disposicion', titulo: 'Instrumento', ancho: 12 }, { clave: 'docente', titulo: 'Docente', ancho: 24 }, { clave: 'dni', titulo: 'DNI', ancho: 10 },
         { clave: 'legajo', titulo: 'Legajo', ancho: 8 }, { clave: 'designacion', titulo: 'Designación', ancho: 26 }, { clave: 'revista', titulo: 'Revista', ancho: 10 },

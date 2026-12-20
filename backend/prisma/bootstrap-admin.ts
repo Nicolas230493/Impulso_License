@@ -3,14 +3,14 @@
  *
  * - Sincroniza el catálogo de permisos.
  * - Crea la institución si todavía no existe ninguna (pide nombre y código).
- * - Crea el rol ADMIN de sistema con todos los permisos y un único usuario administrador.
+ * - Crea el rol ADMIN de sistema con los permisos iniciales y un único usuario administrador.
  * - La contraseña se ingresa de forma interactiva y no se muestra ni se registra.
  * - Se niega a correr si la institución ya tiene un administrador.
  */
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { createInterface } from 'readline';
-import { PERMISOS, P } from '../src/common/permisos';
+import { PERMISOS, permisosIniciales } from '../src/common/permisos';
 import { MENSAJE_PASSWORD, passwordValida } from '../src/modules/auth/auth.dto';
 
 const prisma = new PrismaClient();
@@ -52,7 +52,7 @@ async function main() {
   for (const p of Object.values(PERMISOS)) {
     await prisma.permiso.upsert({ where: { codigo: p.codigo }, create: p, update: { modulo: p.modulo, descripcion: p.descripcion } });
   }
-  const permisos = await prisma.permiso.findMany({ where: { codigo: { in: Object.values(P) } } });
+  const permisos = await prisma.permiso.findMany({ where: { codigo: { in: permisosIniciales } } });
 
   let inst = await prisma.institucion.findFirst({ orderBy: { createdAt: 'asc' } });
   if (!inst) {

@@ -1,5 +1,7 @@
 # SPEC-004 — Documentación oficial y reportes de Secretaría · Resultado técnico
 
+> **Actualización del 20/12/2026.** Se conserva a continuación el alcance original de 004. La verificación de §7.1 y [el resultado de 004B](SPEC-004B_RESULTADO.md) actualizan la evidencia. La acreditación sigue pendiente incluso para un IL sin novedades y para constancias. Las rutas de catálogo, los permisos y las versiones históricas que siguen describen la implementación anterior.
+
 **Fecha:** 19/12/2026 · **Estado:** cierre técnico local. **No es aceptación institucional ni certificación normativa.** · **Dependencia:** SPEC-001/001B, 002 y 003 aceptadas técnicamente.
 **Alcance ejecutado:** solo cambios locales; pruebas con datos 100 % sintéticos en PostgreSQL 16 efímero (laboratorio SPEC-001B, `backend/test/laboratorio001b.py`, Node 22). Sin bases reales, push ni despliegue. Migraciones aplicadas intactas; una migración nueva. Se detiene antes de SPEC-005.
 
@@ -129,17 +131,9 @@ Resultado de la puerta final: ver §7.1.
 
 ### 7.1 Puerta final
 
-_(se completa con el resultado de `puerta004.sh`)_
+Verificación independiente del 20/12/2026 sobre `4e340ba`, en una copia limpia del código con las 19 migraciones anteriores a 004B. Pasaron Prisma validate/generate, instalación limpia, TypeScript, builds de ambos proyectos, Jest (481 de 481 en 24 suites) y 256 de 256 comprobaciones HTTP. El desglose fue de 49 en Smoke, 42 en Secretaría, 41 en Ley 647, 52 en Seguridad, 16 en Asistencia, 27 en Cierre y 29 en Documentos. También se generaron los documentos sintéticos en PostgreSQL 16. Se confirmó la brecha de emisión sin catálogo en un mes cerrado sin novedades.
 
-Reproducción:
-```bash
-R=<raíz del repo>; cd "$(mktemp -d)"; lab() { python3 -B "$R/backend/test/laboratorio001b.py" "$@"; }
-lab copiar "$R"; lab nueva 1; lab backend 1 prisma migrate deploy; lab backend 1 ts-node --transpile-only prisma/seed.ts
-lab backend 1 nest build; lab backend 1 node test/documentos004.cjs --muestras; lab backend 1 node test/ejecutar-e2e.mjs documentos004
-# D19: con la migración 20261221100000 fuera de la copia del laboratorio: deploy + seed + lab sql N < backend/test/legado004.sql;
-# restaurarla, deploy y: lab backend N node test/documentos004.cjs --upgrade
-lab cerrar
-```
+Se repitió D01–D20 con 004B, incluido D19 desde antes de la migración de documentos. Documentos llegó a 34 verificaciones HTTP con el bloqueo adicional. El ensayo de actualización 19 → 20 y restauración conservó los 11 documentos y sus archivos originales. Véanse [los comandos y resultados de la regresión](SPEC-004B_RESULTADO.md#reproducción) y [las muestras sintéticas](muestras-004b/). La restauración requiere por separado archivos y clave de cifrado.
 
 ## 8. Riesgos y limitaciones
 
