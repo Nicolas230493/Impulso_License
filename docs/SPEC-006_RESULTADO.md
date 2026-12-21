@@ -103,6 +103,10 @@ Datos sensibles: categorías presentes (DNI, CUIL, causas y certificados médico
   límite (sale 1 si no queda lista; probado), sin `|| true`. Nuevo job `e2e-laboratorio` que corre `ci-laboratorio.sh`: base
   y puerto propios por suite, guard DB-008, credenciales aleatorias, navegador; una suite con 0 comprobaciones cuenta como
   fallo. **No ejecutado en GitHub** (sin push): ensayado localmente con el mismo script (§9).
+  Primera corrida en GitHub (21/12/2026): el paso E2E del job `backend`, que antes nunca se alcanzaba porque `npm audit`
+  fallaba, encadenaba 7 suites sobre un mismo servidor; la segunda recibía 429 del límite real de logins por cuenta y 3
+  suites exigían `API_URL`/`PORT`. No se relajó el límite: el job verifica readiness + smoke y `npm run test:e2e` pasa a
+  usar el runner aislado (base y API nuevas por suite), igual que `e2e-laboratorio`.
 - **npm audit (20/12/2026):** frontend 0; backend 0 altas/críticas tras el override; 23 moderadas y 1 baja documentadas en
   `docs/seguridad.md` (Jest solo desarrollo; `glob`/`archiver` dentro de `exceljs`). Sin `audit fix --force`.
 - **Q03:** 21 migraciones desde cero; upgrade 20→21 con datos (md5 idénticos); migración nueva aditiva, ninguna histórica

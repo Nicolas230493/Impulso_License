@@ -56,12 +56,14 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npx prisma db seed
       - run: npm run build
-      - name: E2E (API real sobre base recién sembrada)
+      - name: Smoke E2E (API real sobre base recién sembrada)
         run: |
           node dist/main.js &
           # H-016: espera la readiness real (base y almacenamiento) con límite; si no queda lista, el job falla.
           node test/esperar-listo.mjs http://127.0.0.1:3000/api/salud/listo 60
-          npm run test:e2e
+          # Solo smoke: las suites usan las mismas cuentas sintéticas y, encadenadas sobre un mismo servidor, agotan el
+          # límite real de logins por cuenta (429). La regresión completa corre en «e2e-laboratorio», base nueva por suite.
+          node test/smoke.e2e.mjs
 
   # SPEC-006: suites que exigen el guard DB-008 (PostgreSQL 16 desechable en tmpfs, base nueva por suite, rol sin
   # privilegios, credenciales aleatorias del laboratorio) y pruebas de navegador con Chrome headless.

@@ -149,9 +149,9 @@ npx prisma migrate reset        # borra todo, re-aplica migraciones y ejecuta el
 ```bash
 cd backend
 npm test                        # unitarias: reglas, política de datos sensibles, roles, sesión, arquitectura, contrato de rutas
-# E2E contra la API en ejecución, sobre una base descartable recién sembrada:
-#   API con NODE_ENV=test y TRUSTED_PROXIES=loopback; las pruebas toman SEED_ADMIN_PASSWORD (y API_URL) de backend/.env
-npm run test:e2e                # smoke + seguridad + ley647 (API_URL por defecto http://127.0.0.1:3000/api)
+# E2E: PostgreSQL 16 desechable, base nueva y API propia por suite, guard DB-008; nunca toca la base de backend/.env.
+#   NAVEGADOR=1 agrega las suites con Chrome; SUITES="smoke seguridad006" elige suites.
+npm run test:e2e                # regresión E2E completa en laboratorio efímero (Docker; base nueva por suite)
 ```
 
 CI (`.github/workflows/ci.yml`) instala con `npm ci --ignore-scripts` y corre `npm audit --audit-level=high`, que falla el
