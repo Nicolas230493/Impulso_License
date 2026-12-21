@@ -1,6 +1,8 @@
 import { proyectarObligaciones } from '../asistencias/obligaciones';
 import { eventos, excluidos } from '../asistencias/calendario';
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { TareasService } from '../tareas/tareas.service';
+import { TAREAS, ZONA_TAREAS } from '../tareas/calendario-tareas';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditoriaService } from '../auditoria/auditoria.service';
@@ -30,7 +32,11 @@ export function vencimientoJustificativo(fecha: Date, plazoDias: number, noLabor
 export class ActasService {
   private log = new Logger('Actas');
 
-  constructor(private prisma: PrismaService, private auditoria: AuditoriaService) {}
+  constructor(private prisma: PrismaService, private auditoria: AuditoriaService, @Optional() private tareas?: TareasService) {
+    tareas?.registrar('actas-inasistencia', () => this.generarTodas());
+  }
+
+  @Cron(TAREAS['actas-inasistencia'].cron, { timeZone: ZONA_TAREAS }) cronActas() { return this.tareas?.programada('actas-inasistencia'); }
 
   listar(a: Actor, pendientes?: boolean) {
     return this.prisma.actaInasistencia.findMany({
@@ -75,13 +81,15 @@ export class ActasService {
     return creadas;
   }
 
-  @Cron('30 8 * * 1-5', { timeZone: 'America/Argentina/Buenos_Aires' })
   async generarTodas() {
+    let total = 0;
     const instituciones = await this.prisma.institucion.findMany({ where: { activa: true }, select: { id: true } });
     for (const i of instituciones) {
       const n = await this.generar(i.id).catch((e) => { this.log.error(e); return []; });
       if (n.length) this.log.log(`${n.length} actas de inasistencia generadas`);
+      total += n.length;
     }
+    return { actas: total };
   }
 
   async registrarEnvio(a: Actor, id: string, dto: EnvioActaDto) {

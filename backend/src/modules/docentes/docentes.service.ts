@@ -12,6 +12,7 @@ import { paginar, resultadoPaginado } from '../../common/paginacion.dto';
 import { redact } from '../../common/sensitive/sensitive-data.policy';
 import { alCorte, carga, vigenteEn } from '../cargos/vigencia';
 import { ActualizarDocenteDto, CrearDocenteDto, DocumentoPersonalDto, FiltroDocentesDto } from './docentes.dto';
+import { literalLike } from '../../common/like';
 
 const ESTADOS_EN_CURSO = ['AUTORIZADA'] as const;
 
@@ -25,10 +26,10 @@ export class DocentesService {
       estadoLaboral: f.estadoLaboral,
       ...(f.buscar && {
         OR: [
-          { apellido: { contains: f.buscar, mode: 'insensitive' } },
-          { nombre: { contains: f.buscar, mode: 'insensitive' } },
-          { dni: { contains: f.buscar } },
-          { legajo: { contains: f.buscar, mode: 'insensitive' } },
+          { apellido: { contains: literalLike(f.buscar), mode: 'insensitive' } },
+          { nombre: { contains: literalLike(f.buscar), mode: 'insensitive' } },
+          { dni: { contains: literalLike(f.buscar) } },
+          { legajo: { contains: literalLike(f.buscar), mode: 'insensitive' } },
         ],
       }),
     };

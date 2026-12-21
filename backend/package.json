@@ -2,7 +2,7 @@
   "name": "impulso-license-backend",
   "version": "0.1.0",
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": ">=22.12.0 <23"
   },
   "private": true,
   "scripts": {
@@ -17,6 +17,7 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "bootstrap:admin": "ts-node prisma/bootstrap-admin.ts",
+    "test:e2e:laboratorio": "bash test/ci-laboratorio.sh",
     "test:e2e": "node test/smoke.e2e.mjs && node test/seguridad.e2e.mjs && node test/ley647.e2e.mjs && node test/secretaria.e2e.mjs && node test/asistencia002.e2e.mjs && node test/cierre003.e2e.mjs && node test/documentos004.e2e.mjs",
     "audit:ci": "npm audit --audit-level=high",
     "migrar:solicitudes": "ts-node prisma/migrar-solicitudes.ts",
@@ -84,7 +85,8 @@
   },
   "overrides": {
     "exceljs": {
-      "uuid": "11.1.1"
+      "uuid": "11.1.1",
+      "unzipper": "0.12.5"
     },
     "deepmerge-ts": "8.0.2",
     "effect": "3.22.5",

@@ -7,6 +7,7 @@ import { P } from '../../common/permisos';
 import { ExponeEntidad } from '../../common/sensitive/sensitive.module';
 import { PaginacionDto, paginar, resultadoPaginado } from '../../common/paginacion.dto';
 import { parseFecha, sumarDias } from '../../common/fechas';
+import { literalLike } from '../../common/like';
 
 class FiltroAuditoriaDto extends PaginacionDto {
   @IsOptional() @IsString() entidad?: string;
@@ -29,7 +30,7 @@ export class AuditoriaController {
       entidad: f.entidad,
       entidadId: f.entidadId,
       usuarioId: f.usuarioId,
-      accion: f.buscar ? { contains: f.buscar, mode: 'insensitive' as const } : undefined,
+      accion: f.buscar ? { contains: literalLike(f.buscar), mode: 'insensitive' as const } : undefined,
       fecha: f.desde || f.hasta
         ? { gte: f.desde ? parseFecha(f.desde) : undefined, lt: f.hasta ? sumarDias(parseFecha(f.hasta), 1) : undefined }
         : undefined,

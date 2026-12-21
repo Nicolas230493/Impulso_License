@@ -104,3 +104,15 @@ Cambios aplicados:
 
 No se cambió: el bloqueo de cuenta por intentos (hallazgo 18) puede usarse para bloquear una cuenta ajena durante
 1 a 15 minutos. Es el comportamiento que pide el spec; la duración corta y el aviso al titular lo mitigan.
+
+## SPEC-006 (20/12/2026)
+
+| Hallazgo | Sev. | Cambio | Verificación |
+|---|---|---|---|
+| Comodines `%`/`_` sin escapar en búsquedas (`contains` de Prisma) | Bajo | `literalLike` en docentes, usuarios, solicitudes, auditoría y reemplazos | U `like.spec`; E `seguridad006` S09: «%» y «_» literales, búsqueda normal intacta |
+| `unzipper` ≤ 0.12.4 (GHSA-2756-j7rr-9464, Zip Slip), transitiva de `exceljs` | Alto (no alcanzable: el código no usa `WorkbookReader`) | Override `exceljs → unzipper@0.12.5` | `npm audit --audit-level=high` = 0; lectura/escritura XLSX y E2E verificados |
+| Plan de importación cuadrático (`codigoLibre` con una consulta por intento) | Medio (disponibilidad) | Una consulta por prefijo, mismo resultado | U `codigo-libre.spec`; 500 filas: > 120 s y HTTP 500 → 37,8 s y 200 |
+
+Excepciones vigentes de `npm audit` (ninguna alta ni crítica): 23 moderadas y 1 baja. Cadena de Jest/ts-jest (solo
+desarrollo; la corrección propuesta por npm es una versión mayor anterior, `jest@25`, no aplicable) y `glob@7`/`archiver`
+dentro de `exceljs` (escritura de XLSX en memoria; no se usan patrones de archivos del usuario). Revisar al actualizar `exceljs`.

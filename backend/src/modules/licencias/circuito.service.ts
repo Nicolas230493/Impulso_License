@@ -1,7 +1,9 @@
 import { parsearRegla } from '../nomenclador/regla.schema';
 import { bloquearDocente } from '../cargos/vigencia';
 import { cruza, alCorte } from '../cargos/vigencia';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
+import { TareasService } from '../tareas/tareas.service';
+import { TAREAS, ZONA_TAREAS } from '../tareas/calendario-tareas';
 import { Cron } from '@nestjs/schedule';
 import { Prisma, SolicitudLicencia } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -51,7 +53,12 @@ export class CircuitoService {
     private solicitudes: SolicitudesService,
     private reglas: ReglasLicenciaService,
     private disposiciones: DisposicionesService,
-  ) {}
+    @Optional() private tareas?: TareasService,
+  ) {
+    tareas?.registrar('vencimiento-dictamen', () => this.vencimientosDeDictamen());
+  }
+
+  @Cron(TAREAS['vencimiento-dictamen'].cron, { timeZone: ZONA_TAREAS }) cronDictamen() { return this.tareas?.programada('vencimiento-dictamen'); }
 
   private async cargar(tx: Tx, a: Actor, id: string) {
     return this.solicitudes.cargarParaModificar(tx, a, id);
@@ -234,7 +241,6 @@ export class CircuitoService {
    * Arts. 313 b y c: sin dictamen dentro de las 24 h del reintegro, las faltas requieren revisión y se avisa a
    * Secretaría. Corre todos los días a las 8.
    */
-  @Cron('0 8 * * *', { timeZone: 'America/Argentina/Buenos_Aires' })
   async vencimientosDeDictamen(fecha = hoy()) {
     const limite = sumarDias(fecha, -2); // reintegro = día siguiente al fin; + 24 h
     const candidatas = await this.prisma.solicitudLicencia.findMany({

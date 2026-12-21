@@ -71,6 +71,18 @@ const esquema = z
     CLAMAV_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
     /** Segundo factor obligatorio para ADMIN y SUPERVISOR. Por defecto: sí en producción, opcional en desarrollo. */
     EXIGIR_2FA: z.enum(['true', 'false']).optional(),
+    /**
+     * SPEC-007 · INF-005: quién dispara las tareas programadas. «internas»: @Cron del proceso (runtime persistente),
+     * con lease en la base para que varias réplicas no dupliquen. «externas»: solo un planificador externo autorizado
+     * vía POST /api/tareas/:nombre/ejecutar con TAREAS_TOKEN. Por defecto: internas; en NODE_ENV=test, externas.
+     */
+    TAREAS_MODO: z.enum(['internas', 'externas']).optional(),
+    /** Credencial del planificador externo (32+ caracteres aleatorios). Sin ella, el endpoint de tareas no existe (404). */
+    TAREAS_TOKEN: z.string().optional().superRefine((v, ctx) => {
+      if (v === undefined || v === '') return;
+      const p = problemaSecreto(v);
+      if (p) ctx.addIssue({ code: 'custom', message: p });
+    }),
   })
   .transform((e, ctx) => {
     const origenes = parsearOrigenes(e.CORS_ORIGINS ?? e.CORS_ORIGIN ?? 'http://localhost:5173');
@@ -89,6 +101,7 @@ const esquema = z
       if (origenes.some((o) => o.startsWith('http://'))) ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: 'en producción los orígenes deben ser https' });
       if (!e.CLAVE_CIFRADO) ctx.addIssue({ code: 'custom', path: ['CLAVE_CIFRADO'], message: 'es obligatoria en producción (cifrado de archivos y del segundo factor)' });
       if (!e.CLAMAV_HOST) ctx.addIssue({ code: 'custom', path: ['CLAMAV_HOST'], message: 'es obligatorio en producción (antivirus de los archivos subidos)' });
+      if (e.TAREAS_MODO === 'externas' && !e.TAREAS_TOKEN) ctx.addIssue({ code: 'custom', path: ['TAREAS_TOKEN'], message: 'es obligatorio con TAREAS_MODO=externas en producción (si no, ninguna tarea se ejecutaría)' });
       if (e.EXIGIR_2FA === 'false') ctx.addIssue({ code: 'custom', path: ['EXIGIR_2FA'], message: 'no puede desactivarse en producción' });
     }
     if (e.REDIS_URL) {
@@ -103,6 +116,7 @@ const esquema = z
     return {
       ...e, COOKIE_SECURE: e.NODE_ENV === 'production' ? true : e.COOKIE_SECURE, CORS_ORIGINS: origenes, TRUSTED_PROXIES: proxies,
       EXIGIR_2FA: e.EXIGIR_2FA === undefined ? e.NODE_ENV === 'production' : e.EXIGIR_2FA === 'true',
+      TAREAS_MODO: e.TAREAS_MODO ?? (e.NODE_ENV === 'test' ? 'externas' : 'internas'), TAREAS_TOKEN: e.TAREAS_TOKEN || undefined,
     };
   });
 

@@ -52,11 +52,11 @@ const secreto = () => randomBytes(32).toString('hex');
 paso(`Node ${process.versions.node} (${PLATAFORMA})`);
 {
   const [may, men] = process.versions.node.split('.').map(Number);
-  // Vite 7 exige ^20.19.0 || >=22.12.0; NestJS 11 y Prisma 6 quedan cubiertos con eso.
-  const compatible = (may === 20 && men >= 19) || (may === 22 && men >= 12) || may > 22;
+  // SPEC-006 (H-015): una sola línea soportada, Node 22 LTS (≥ 22.12, exigido por Vite 7). CI, laboratorio y .nvmrc usan 22.24.0.
+  const compatible = may === 22 && men >= 12;
   if (!compatible)
     fallar(
-      `Se necesita Node 20.19 o superior (recomendado: 22 LTS). Instalado: ${process.versions.node}.\n` +
+      `Se necesita Node 22 LTS (22.12 o superior dentro de la línea 22; versión de referencia en .nvmrc). Instalado: ${process.versions.node}.\n` +
         (ES_WINDOWS
           ? '  Windows: descargue el instalador LTS de https://nodejs.org (o: winget install OpenJS.NodeJS.LTS).'
           : '  Linux Mint / Ubuntu: el Node de apt es viejo. Use nvm:\n' +

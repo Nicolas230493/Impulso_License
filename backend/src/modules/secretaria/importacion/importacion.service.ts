@@ -929,12 +929,16 @@ export class ImportacionService {
   /** Código único (hasta 20 caracteres) a partir de un texto. */
   private async codigoLibre(tx: Tx, a: Actor, entidad: 'cargo' | 'espacio', texto: string) {
     const base = sinTildes(texto).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').toUpperCase().slice(0, 16) || 'X';
+    // SPEC-006 · CAL-002 (H-013): una sola consulta por prefijo. Antes era una consulta por intento: con materias que
+    // comparten los 16 caracteres del prefijo, el plan de una planilla crecía en forma cuadrática (500 filas > 120 s → 500).
+    // Mismo resultado que el sondeo secuencial: el primer código libre en el orden base, base-1, base-2, …
+    const where = { institucionId: a.institucionId, codigo: { startsWith: base } };
+    const usados = new Set((entidad === 'cargo'
+      ? await tx.cargo.findMany({ where, select: { codigo: true } })
+      : await tx.espacioCurricular.findMany({ where, select: { codigo: true } })).map((x) => x.codigo));
     for (let n = 0; n < 1000; n++) {
-      const codigo = n ? `${base.slice(0, 16)}-${n}` : base;
-      const existe = entidad === 'cargo'
-        ? await tx.cargo.findFirst({ where: { institucionId: a.institucionId, codigo } })
-        : await tx.espacioCurricular.findFirst({ where: { institucionId: a.institucionId, codigo } });
-      if (!existe) return codigo;
+      const codigo = n ? `${base}-${n}` : base;
+      if (!usados.has(codigo)) return codigo;
     }
     throw new Error('No se pudo generar un código único');
   }

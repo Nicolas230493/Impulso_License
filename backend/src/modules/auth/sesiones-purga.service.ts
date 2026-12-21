@@ -1,4 +1,6 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { TareasService } from '../tareas/tareas.service';
+import { TAREAS, ZONA_TAREAS } from '../tareas/calendario-tareas';
 import { Cron } from '@nestjs/schedule';
 import { Queue, Worker } from 'bullmq';
 import Redis from 'ioredis';
@@ -21,7 +23,9 @@ export class SesionesPurgaService implements OnModuleInit, OnModuleDestroy {
   private worker?: Worker;
   private redis?: Redis;
 
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, @Optional() private tareas?: TareasService) {
+    tareas?.registrar('purgar-sesiones', () => this.purgar());
+  }
 
   async purgar(ahora = new Date()) {
     const limite = new Date(ahora.getTime() - DIAS_RETENCION_SESIONES * 86_400_000);
@@ -36,7 +40,7 @@ export class SesionesPurgaService implements OnModuleInit, OnModuleDestroy {
     const connection = (this.redis = new Redis(url, { maxRetriesPerRequest: null }));
     this.cola = new Queue(COLA, { connection });
     await this.cola.upsertJobScheduler(TAREA, { pattern: '30 3 * * *', tz: 'America/Argentina/Buenos_Aires' }, { name: TAREA, opts: { removeOnComplete: 30, removeOnFail: 100 } });
-    this.worker = new Worker(COLA, async (job) => (job.name === TAREA ? this.purgar() : undefined), { connection, concurrency: 1 });
+    this.worker = new Worker(COLA, async (job) => (job.name === TAREA ? this.disparar() : undefined), { connection, concurrency: 1 });
     this.worker.on('failed', (_job, err) => this.log.error(`Falló la purga de sesiones: ${err.message}`));
   }
 
@@ -47,9 +51,14 @@ export class SesionesPurgaService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Respaldo para desarrollo sin Redis. */
-  @Cron('30 3 * * *', { timeZone: 'America/Argentina/Buenos_Aires' })
+  @Cron(TAREAS['purgar-sesiones'].cron, { timeZone: ZONA_TAREAS })
   async purgaLocal() {
     if (this.cola) return;
-    await this.purgar();
+    await this.disparar();
+  }
+
+  /** SPEC-007 · INF-005: también el job de BullMQ pasa por el lease de la base (una ejecución por ventana). */
+  private disparar() {
+    return this.tareas ? this.tareas.programada('purgar-sesiones') : this.purgar();
   }
 }

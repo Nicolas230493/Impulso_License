@@ -1,0 +1,22 @@
+# Nada de secretos, datos ni artefactos locales en el contexto de build.
+.env
+.env.*
+!.env.example
+node_modules
+dist
+storage
+uploads
+logs
+coverage
+*.log
+*.dump
+*.bak
+*.sql.gz
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+test
+Dockerfile
+.dockerignore

@@ -1,6 +1,8 @@
 # Integración continua (hallazgos 7 y 29).
 # - Instala sin ejecutar scripts de paquetes (npm ci --ignore-scripts); los pasos que necesitan binarios se corren explícitos.
 # - Falla con vulnerabilidades altas (npm audit --audit-level=high) salvo excepción documentada en docs/seguridad.md.
+# - SPEC-006 (H-015/H-016): Node único desde .nvmrc; la API debe quedar lista (readiness real) o el job falla.
+# - No despliega: no hay pasos de publicación ni credenciales de proveedores.
 name: CI
 
 on:
@@ -38,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: backend/package-lock.json
       # Secreto JWT efímero por corrida (nunca uno fijo en el repositorio).
@@ -46,6 +48,7 @@ jobs:
       - run: echo "CLAVE_CIFRADO=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - run: npm ci --ignore-scripts
       # Prisma necesita generar el cliente; con --ignore-scripts no corre su postinstall.
+      - run: npx prisma validate
       - run: npx prisma generate
       - run: npm audit --audit-level=high
       - run: npx tsc --noEmit
@@ -56,8 +59,35 @@ jobs:
       - name: E2E (API real sobre base recién sembrada)
         run: |
           node dist/main.js &
-          npx --yes wait-on http-get://localhost:3000/api/auth/me --timeout 60000 || true
+          # H-016: espera la readiness real (base y almacenamiento) con límite; si no queda lista, el job falla.
+          node test/esperar-listo.mjs http://127.0.0.1:3000/api/salud/listo 60
           npm run test:e2e
+
+  # SPEC-006: suites que exigen el guard DB-008 (PostgreSQL 16 desechable en tmpfs, base nueva por suite, rol sin
+  # privilegios, credenciales aleatorias del laboratorio) y pruebas de navegador con Chrome headless.
+  e2e-laboratorio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: backend
+      - run: npx prisma generate
+        working-directory: backend
+      - run: npm ci --ignore-scripts
+        working-directory: frontend
+      - run: docker pull postgres:16-alpine
+      - name: E2E en laboratorio efímero
+        env:
+          NAVEGADOR: "1"
+        run: bash backend/test/ci-laboratorio.sh
 
   # El equipo trabaja en Linux Mint y en Windows 10: compilación y pruebas unitarias en los dos sistemas.
   multiplataforma:
@@ -100,7 +130,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       # esbuild funciona sin su script de instalación: usa el binario del paquete opcional de la plataforma.

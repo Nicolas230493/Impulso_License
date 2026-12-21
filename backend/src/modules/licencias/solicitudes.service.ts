@@ -27,6 +27,7 @@ import { claveDesdeHex, descifrarTexto } from '../../common/cifrado';
 import { entorno } from '../../config/entorno';
 import { asentarSaldo } from './saldos';
 import { claveMes, diasPorMes, intervaloEfectivo } from '../cierres/periodo';
+import { literalLike } from '../../common/like';
 
 type Tx = Prisma.TransactionClient;
 
@@ -139,9 +140,9 @@ export class SolicitudesService {
           ...(f.hasta && { fechaDesde: { lte: parseFecha(f.hasta) } }),
           ...(f.buscar && {
             OR: [
-              { numero: { contains: f.buscar, mode: 'insensitive' } },
-              { docente: { apellido: { contains: f.buscar, mode: 'insensitive' } } },
-              { docente: { dni: { contains: f.buscar } } },
+              { numero: { contains: literalLike(f.buscar), mode: 'insensitive' } },
+              { docente: { apellido: { contains: literalLike(f.buscar), mode: 'insensitive' } } },
+              { docente: { dni: { contains: literalLike(f.buscar) } } },
             ],
           }),
         },

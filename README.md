@@ -5,7 +5,7 @@ Monorepo con **backend NestJS + Prisma + PostgreSQL** y **frontend React + Vite 
 
 ## Puesta en marcha rápida (Linux Mint o Windows 10)
 
-Requisitos: **Node 20.19+ o 22.12+** (recomendado 22 LTS, ver `.nvmrc`), **Docker** con `docker compose` y git.
+Requisitos: **Node 22 LTS** (22.12 o superior dentro de la línea 22; referencia exacta en `.nvmrc`), **Docker** con `docker compose` y git.
 
 | | Linux Mint 21/22 (Ubuntu, Debian) | Windows 10/11 |
 |---|---|---|

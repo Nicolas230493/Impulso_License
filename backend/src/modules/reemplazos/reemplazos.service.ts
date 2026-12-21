@@ -11,6 +11,7 @@ import { formatoISO, parseFecha, seSuperponen } from '../../common/fechas';
 import { paginar, resultadoPaginado } from '../../common/paginacion.dto';
 import { validarCoberturas } from './reglas-reemplazo';
 import { CambioEstadoReemplazoDto, CrearReemplazoDto, FiltroReemplazosDto } from './reemplazos.dto';
+import { literalLike } from '../../common/like';
 
 const INCLUDE = {
   titular: { select: { id: true, apellido: true, nombre: true, legajo: true } },
@@ -40,7 +41,7 @@ export class ReemplazosService {
       institucionId: a.institucionId,
       estado: f.estado,
       ...(f.docenteId && { OR: [{ titularId: f.docenteId }, { suplentes: { some: { suplenteId: f.docenteId } } }] }),
-      ...(f.buscar && { titular: { apellido: { contains: f.buscar, mode: 'insensitive' } } }),
+      ...(f.buscar && { titular: { apellido: { contains: literalLike(f.buscar), mode: 'insensitive' } } }),
     };
     const [items, total] = await Promise.all([
       this.prisma.reemplazo.findMany({ where, include: INCLUDE, orderBy: { fechaDesde: 'desc' }, ...paginar(f) }),

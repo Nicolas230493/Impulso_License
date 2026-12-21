@@ -5,6 +5,7 @@ import { AuditoriaService } from '../auditoria/auditoria.service';
 import { Actor } from '../../common/actor';
 import { PaginacionDto, paginar, resultadoPaginado } from '../../common/paginacion.dto';
 import { ActualizarUsuarioDto, CrearUsuarioDto, RolDto } from './usuarios.dto';
+import { literalLike } from '../../common/like';
 
 const SELECT_USUARIO = {
   id: true, email: true, nombre: true, apellido: true, activo: true, ultimoAcceso: true, docenteId: true,
@@ -33,7 +34,7 @@ export class UsuariosService {
     const where = {
       institucionId: actor.institucionId,
       ...(p.buscar && {
-        OR: ['email', 'nombre', 'apellido'].map((c) => ({ [c]: { contains: p.buscar, mode: 'insensitive' as const } })),
+        OR: ['email', 'nombre', 'apellido'].map((c) => ({ [c]: { contains: literalLike(p.buscar!), mode: 'insensitive' as const } })),
       }),
     };
     const [items, total] = await Promise.all([

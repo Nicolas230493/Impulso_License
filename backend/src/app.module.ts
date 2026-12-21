@@ -25,6 +25,8 @@ import { ReportesModule } from './modules/reportes/reportes.module';
 import { NomencladorModule } from './modules/nomenclador/nomenclador.module';
 import { SecretariaModule } from './modules/secretaria/secretaria.module';
 import { CierresModule } from './modules/cierres/cierres.module';
+import { TareasModule } from './modules/tareas/tareas.module';
+import { SaludModule } from './modules/salud/salud.module';
 
 @Module({
   imports: [
@@ -33,6 +35,8 @@ import { CierresModule } from './modules/cierres/cierres.module';
     ScheduleModule.forRoot(),
     ThrottlerModule.forRootAsync({ useFactory: () => opcionesThrottler(entorno()) }),
     PrismaModule,
+    TareasModule,
+    SaludModule,
     SensitiveModule,
     AuditoriaModule,
     ArchivosModule,

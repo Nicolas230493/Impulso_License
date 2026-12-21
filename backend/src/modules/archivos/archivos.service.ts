@@ -2,8 +2,8 @@ import { BadRequestException, ForbiddenException, Injectable, InternalServerErro
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { createHash, randomUUID } from 'crypto';
-import { mkdir, readFile, unlink, writeFile } from 'fs/promises';
-import { join, resolve } from 'path';
+import { join } from 'path';
+import { Almacenamiento, AlmacenamientoLocal, ObjetoNoEncontrado } from './almacenamiento';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { Actor, tienePermiso } from '../../common/actor';
@@ -26,7 +26,6 @@ export interface ArchivoSubido { originalname: string; buffer: Buffer; size: num
 export interface ArchivoPreparado {
   buffer: Buffer;
   relativa: string;
-  absoluta: string;
   nombreOriginal: string;
   mimeType: string;
   tamanio: number;
@@ -36,11 +35,12 @@ export interface ArchivoPreparado {
 
 @Injectable()
 export class ArchivosService {
-  private dir: string;
+  /** SPEC-007 · INF-004: bytes en el almacenamiento configurado; metadata en PostgreSQL. */
+  readonly almacenamiento: Almacenamiento;
   private log = new Logger('Archivos');
   private clave: Buffer | null;
   constructor(private prisma: PrismaService, private auditoria: AuditoriaService, config: ConfigService) {
-    this.dir = resolve(config.get('STORAGE_DIR') ?? './storage');
+    this.almacenamiento = new AlmacenamientoLocal(config.get('STORAGE_DIR') ?? './storage');
     this.clave = claveDesdeHex(entorno().CLAVE_CIFRADO);
     if (!this.clave) this.log.warn('CLAVE_CIFRADO no está definida: los archivos nuevos se guardan sin cifrar (solo admitido fuera de producción)');
     if (!entorno().CLAMAV_HOST) this.log.warn('CLAMAV_HOST no está definido: los archivos subidos no se escanean (solo admitido fuera de producción)');
@@ -84,7 +84,6 @@ export class ArchivosService {
     return {
       buffer: file.buffer,
       relativa,
-      absoluta: join(this.dir, relativa),
       nombreOriginal: file.originalname.replace(/[^\w.\- ()áéíóúñÁÉÍÓÚÑ]/g, '_').slice(0, 200),
       mimeType: tipo.mime,
       tamanio: file.size,
@@ -115,19 +114,18 @@ export class ArchivosService {
    */
   async persistir(p: ArchivoPreparado, compensar: () => Promise<unknown>) {
     try {
-      await mkdir(join(p.absoluta, '..'), { recursive: true });
       // Cifrado en reposo (AES-256-GCM); el hash SHA-256 registrado es el del contenido original.
-      await writeFile(p.absoluta, this.clave ? cifrar(p.buffer, this.clave) : p.buffer, { mode: 0o600, flag: 'wx' });
+      await this.almacenamiento.escribir(p.relativa, this.clave ? cifrar(p.buffer, this.clave) : p.buffer);
     } catch (e) {
       this.log.error(`No se pudo guardar el archivo ${p.relativa}: ${(e as Error).message}`);
-      await unlink(p.absoluta).catch(() => undefined);
+      await this.almacenamiento.eliminar(p.relativa).catch(() => undefined);
       await compensar().catch((err) => this.log.error(`No se pudo revertir el registro de ${p.relativa}: ${(err as Error).message}`));
       throw new InternalServerErrorException('No se pudo guardar el archivo. Intente nuevamente.');
     }
   }
 
   async eliminarFisico(ruta: string) {
-    await unlink(join(this.dir, ruta)).catch(() => undefined);
+    await this.almacenamiento.eliminar(ruta).catch(() => undefined);
   }
 
   /** Control de acceso a un archivo según titularidad, permisos y confidencialidad. */
@@ -165,16 +163,14 @@ export class ArchivosService {
    */
   async guardarGenerado(institucionId: string, usuarioId: string, buffer: Buffer, nombre: string, tx: Prisma.TransactionClient) {
     const relativa = join(institucionId, 'emitidos', `${new Date().getFullYear()}`, `${randomUUID()}.pdf`);
-    const absoluta = join(this.dir, relativa);
-    await mkdir(join(absoluta, '..'), { recursive: true });
-    await writeFile(absoluta, this.clave ? cifrar(buffer, this.clave) : buffer, { mode: 0o600, flag: 'wx' });
+    await this.almacenamiento.escribir(relativa, this.clave ? cifrar(buffer, this.clave) : buffer);
     try {
       return await tx.archivo.create({ data: {
         institucionId, nombreOriginal: nombre.replace(/[^\w.\- ()]/g, '_').slice(0, 200), mimeType: 'application/pdf', tamanio: buffer.length,
         ruta: relativa, sha256: createHash('sha256').update(buffer).digest('hex'), confidencial: true, subidoPorId: usuarioId,
       } });
     } catch (e) {
-      await unlink(absoluta).catch(() => undefined);
+      await this.almacenamiento.eliminar(relativa).catch(() => undefined);
       throw e;
     }
   }
@@ -186,7 +182,10 @@ export class ArchivosService {
 
   /** Lee el archivo de disco, lo descifra si corresponde y verifica que coincida con el hash registrado. */
   private async leerContenido(archivo: { id: string; ruta: string; sha256: string }) {
-    const crudo = await readFile(join(this.dir, archivo.ruta)).catch(() => { throw new NotFoundException('El archivo no está disponible'); });
+    const crudo = await this.almacenamiento.leer(archivo.ruta).catch((e) => {
+      if (!(e instanceof ObjetoNoEncontrado)) this.log.error(`No se pudo leer el archivo ${archivo.id}: ${(e as Error).message}`);
+      throw new NotFoundException('El archivo no está disponible');
+    });
     let contenido = crudo;
     if (estaCifrado(crudo)) {
       if (!this.clave) throw new InternalServerErrorException('Falta CLAVE_CIFRADO para leer archivos cifrados');

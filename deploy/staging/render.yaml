@@ -1,0 +1,33 @@
+# SPEC-007 Fase A: plantilla NO activa (está fuera de la raíz del repositorio para que ningún proveedor la detecte).
+# Se usa solo en Fase B aprobada, revisando antes la especificación vigente de Render Blueprints (no verificada aquí).
+# Solo nombres de variables: los valores se cargan en el gestor de secretos del proveedor, nunca en el repositorio.
+services:
+  - type: web
+    name: impulso-api-staging
+    runtime: docker
+    dockerContext: ./backend
+    dockerfilePath: ./backend/Dockerfile
+    dockerCommand: node dist/main.js
+    plan: <PLAN_APROBADO>          # pago: sin suspensión por inactividad y con disco persistente (el gratuito no tiene)
+    region: <REGION_APROBADA>
+    autoDeploy: false               # sin despliegue automático (SPEC-007)
+    numInstances: 1
+    healthCheckPath: /api/salud/listo
+    disk:                           # solo si se elige almacenamiento local; con almacenamiento remoto privado, quitar
+      name: adjuntos-staging
+      mountPath: /app/storage
+      sizeGB: 1
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: STORAGE_DIR, value: /app/storage }
+      - { key: TAREAS_MODO, value: internas }
+      - { key: DATABASE_URL, sync: false }
+      - { key: DATABASE_URL_MIGRACIONES, sync: false }
+      - { key: JWT_ACCESS_SECRET, sync: false }
+      - { key: CLAVE_CIFRADO, sync: false }
+      - { key: CORS_ORIGINS, sync: false }
+      - { key: TRUSTED_PROXIES, sync: false }
+      - { key: REDIS_URL, sync: false }
+      - { key: CLAMAV_HOST, sync: false }
+# Migraciones: NO en el arranque. El operador corre la imagen «migrador» (docker build --target migrador) una vez por
+# release contra la base de staging comprobada (ver docs/RUNBOOK_STAGING.md, paso 6).

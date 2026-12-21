@@ -1838,3 +1838,35 @@ model ImportacionCambio {
   @@index([aplicacionId])
   @@index([entidad, entidadId])
 }
+
+/// SPEC-007 · INF-005: registro de ejecuciones de tareas programadas. La unicidad (tarea, ventana) impide que dos
+/// instancias o dos disparos ejecuten la misma ventana; el lease vencido permite retomar si una instancia muere.
+enum EstadoEjecucionTarea {
+  EJECUTANDO
+  EXITOSA
+  FALLIDA
+}
+
+model EjecucionTarea {
+  id           String               @id @default(uuid()) @db.Uuid
+  tarea        String               @db.VarChar(60)
+  /// Ventana lógica en hora de Buenos Aires: AAAA-MM-DD (diarias/hábiles) o AAAA-MM (mensuales).
+  ventana      String               @db.VarChar(10)
+  estado       EstadoEjecucionTarea
+  /// Instancia que tiene el lease (host-pid-aleatorio; sin datos personales).
+  dueno        String               @db.VarChar(120)
+  intentos     Int                  @default(1)
+  leaseHasta   DateTime             @map("lease_hasta")
+  iniciadaEn   DateTime             @default(now()) @map("iniciada_en")
+  finalizadaEn DateTime?            @map("finalizada_en")
+  duracionMs   Int?                 @map("duracion_ms")
+  /// Solo contadores (p. ej. { avisos: 3 }); nunca datos personales.
+  resultado    Json?
+  /// Mensaje de error truncado, sin stack.
+  error        String?              @db.VarChar(500)
+  origen       String               @default("interno") @db.VarChar(20)
+
+  @@unique([tarea, ventana])
+  @@index([tarea, estado, finalizadaEn])
+  @@map("ejecuciones_tarea")
+}

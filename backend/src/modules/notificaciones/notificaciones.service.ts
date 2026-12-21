@@ -1,5 +1,7 @@
 import { proyectarObligaciones } from '../asistencias/obligaciones';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { TareasService } from '../tareas/tareas.service';
+import { TAREAS, ZONA_TAREAS } from '../tareas/calendario-tareas';
 import { Cron } from '@nestjs/schedule';
 import { Prisma, TipoNotificacion } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -33,7 +35,16 @@ export interface DatosNotificacion {
 @Injectable()
 export class NotificacionesService {
   private log = new Logger('Notificaciones');
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService, @Optional() private tareas?: TareasService) {
+    // SPEC-007 · INF-005: los disparos pasan por el ejecutor con lease (una ejecución por ventana entre réplicas).
+    tareas?.registrar('alertas-licencias', () => this.generarAlertas());
+    tareas?.registrar('estadistica-mensual', () => this.recordarEstadisticaMensual());
+    tareas?.registrar('abandono-servicio', () => this.detectarAbandono());
+  }
+
+  @Cron(TAREAS['alertas-licencias'].cron, { timeZone: ZONA_TAREAS }) cronAlertas() { return this.tareas?.programada('alertas-licencias'); }
+  @Cron(TAREAS['estadistica-mensual'].cron, { timeZone: ZONA_TAREAS }) cronEstadistica() { return this.tareas?.programada('estadistica-mensual'); }
+  @Cron(TAREAS['abandono-servicio'].cron, { timeZone: ZONA_TAREAS }) cronAbandono() { return this.tareas?.programada('abandono-servicio'); }
 
   async notificar(usuarioIds: (string | null | undefined)[], datos: DatosNotificacion, tx: Cliente = this.prisma) {
     const ids = [...new Set(usuarioIds.filter(Boolean) as string[])];
@@ -64,7 +75,6 @@ export class NotificacionesService {
   // ── Alertas programadas ──
 
   /** Todos los días a las 7:00 genera avisos de vencimientos y reincorporaciones pendientes. */
-  @Cron('0 7 * * *', { timeZone: 'America/Argentina/Buenos_Aires' })
   async generarAlertas() {
     const h = hoy();
     const porVencer = await this.prisma.solicitudLicencia.findMany({
@@ -101,7 +111,6 @@ export class NotificacionesService {
   }
 
   /** Día 1 de cada mes: recordatorio de la estadística mensual (se carga del 1 al 10). */
-  @Cron('0 7 1 * *', { timeZone: 'America/Argentina/Buenos_Aires' })
   async recordarEstadisticaMensual(fecha = hoy()) {
     const anterior = new Date(Date.UTC(fecha.getUTCFullYear(), fecha.getUTCMonth() - 1, 1));
     const periodo = `${String(anterior.getUTCMonth() + 1).padStart(2, '0')}/${anterior.getUTCFullYear()}`;
@@ -118,7 +127,6 @@ export class NotificacionesService {
    * Art. 328: cinco días laborables seguidos sin aviso son abandono de servicio (a los 10 corridos, cesantía).
    * Revisa la asistencia todos los días y avisa una vez por racha a quien registra reincorporaciones y a la dirección.
    */
-  @Cron('30 7 * * *', { timeZone: 'America/Argentina/Buenos_Aires' })
   async detectarAbandono(fecha = hoy()) {
     const desde = sumarDias(fecha, -21);
     const instituciones=await this.prisma.institucion.findMany({where:{activa:true},select:{id:true}});
