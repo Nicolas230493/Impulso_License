@@ -18,7 +18,7 @@ Equipo: Intel Celeron N4020 (2 núcleos), 7,6 GB; Node 22.24.0.
 | Defectos confirmados y corregidos | 3: comodines LIKE sin escapar (bajo); plan de importación cuadrático (medio, disponibilidad); `unzipper` Zip Slip transitivo (alto en npm audit, no alcanzable) |
 | H-015 | Node 22 unificado (`.nvmrc` 22.24.0, engines `>=22.12.0 <23`, CI desde `.nvmrc`) |
 | H-016 | Readiness real; CI falla si la API no queda lista; E2E con guard DB-008 en CI |
-| H-013 | Revisión del 22/12 en §7. Cumplen la planilla paginada y el Excel mensual. La grilla aún supera 800 ms y falta medir la aplicación de las 5.000 filas completas. |
+| H-013 | Revisión del 23/12 en §7. Cumplen la planilla paginada, la grilla diaria (p95 de 717 ms) y el Excel mensual. Se aplicó completa una planilla de 5.000 filas en 17 bloques. Quedan el perfil ×5 y la memoria de la importación. |
 | Tareas programadas | Exclusión entre réplicas e idempotencia por ventana (detalle en SPEC-007) |
 | Backup/restore | Ensayado con hashes; RPO/RTO propuestos |
 
@@ -191,6 +191,43 @@ Excel usa uno. Las lecturas se hicieron sin escrituras concurrentes de usuarios.
   incluir la importación. Usar `inicial 10 --reutilizar --lecturas` para comparar resultados y repetir las mediciones
   de asistencia. Queda pendiente el perfil ×5.
 
+### Revisión del 23/12/2026
+
+Mismo equipo (Celeron N4020, 2 núcleos, 7,6 GB), Node 22.24.0, PostgreSQL 16.16 en DB-008 y la escala inicial.
+La generación llevó entre 264 y 317 s. Cada medición se hizo en una base recién generada.
+
+| Operación | Solicitudes | p50 en ms | p95 en ms | Solicitudes/s | Errores HTTP |
+|---|---:|---:|---:|---:|---:|
+| Planilla diaria, 50 designaciones por página | 200 | 322 | 521 | 29,2 | 0 |
+| Grilla diaria, antes del cambio | 100 | 758 | 1.301 | 11,8 | 0 |
+| Grilla diaria, después del cambio | 100 | 354 | **717** | 23,6 | 0 |
+| Planilla mensual XLSX, 1 cliente | 2 | 1.577 | 2.013 | 0,6 | 0 |
+| Planilla mensual XLSX, 3 clientes simultáneos | 6 | 3.148 | 3.685 | 0,9 | 0 |
+| Planilla mensual XLSX, 5 clientes simultáneos | 10 | 5.341 | 5.633 | 0,9 | 0 |
+
+- **Grilla por obligación.** `test/perfil-grilla.mjs` mide la proyección en un hilo y registra el tiempo de cada
+  consulta. Con la agenda en memoria, la proyección tardaba unos 100 ms. El JavaScript usaba unos 25 ms y el resto
+  era espera de la base. La consulta de novedades partía de las 700 designaciones del año y evaluaba un `OR` de tres
+  `EXISTS` correlacionados por cada una: 110 ms por llamada. Ahora se consultan directamente las asistencias del día,
+  los reemplazos vigentes y las licencias del período, cada una con su índice, y se agrupan por designación. Las
+  tres consultas suman unos 11 ms y la proyección bajó a 55 ms. Las licencias de cada designación se ordenan por
+  solicitud en ambas rutas. `--lecturas` comparó la grilla con la consulta general el 10/03/2025, el 10/03/2026 y
+  el 15/03/2026, sin diferencias (705, 706 y 706 filas). **Cumple el objetivo de 800 ms.**
+- **Excel mensual simultáneo.** Las exportaciones no corren en paralelo: el rendimiento queda en 0,9 por segundo y
+  cada cliente adicional espera al anterior. Con cinco simultáneas, el p95 fue de 5,6 s, dentro de los 15 s. La API
+  llegó a 693 MB de memoria residente.
+- **Importación completa.** `--pendientes` aplicó la planilla de 5.000 filas hasta el final: 16 bloques de 300 en modo
+  parcial y un último bloque de 200 en modo atómico. El lote quedó `APLICADO` con las 5.000 filas. Validar y aplicar
+  todos los bloques llevó 1.140 s (19 min), sin contar los 6,6 s del análisis inicial. El tiempo de cada bloque
+  crece con las filas ya aplicadas: validar pasó de 15,6 a 25,9 s y aplicar, de 37,8 a 59,0 s. Ninguna petición
+  superó los 60 s. La API alcanzó un pico de 1.195 MB de memoria residente y terminó en 873 MB.
+- **Pendientes.** El servidor necesita margen para picos de 1,2 GB por importación. Revisar el crecimiento por bloque
+  antes de lotes mayores o importaciones simultáneas. Sigue pendiente el perfil ×5. El script renueva la sesión
+  cada 8 minutos porque el token de acceso dura 15 y el lote completo tarda más.
+- **Reproducción.** En una base nueva generada con `--solo-generar`, ejecutar `inicial 10 --reutilizar --pendientes` para el
+  Excel simultáneo y la importación completa, y `inicial 10 --reutilizar --lecturas` para la grilla. El desglose de la
+  grilla se obtiene con `node --cpu-prof test/perfil-grilla.mjs 30` sobre la misma base.
+
 **Resiliencia (Q06):** tareas programadas con lease y unicidad por ventana (dos instancias, caída con lease vencido,
 reintentos 5/10/20 min con tope 3, catch-up y atrasos — `tareas007`); importación idempotente por clave y huella
 (`importacion005b`); errores de tareas en una línea sin stack ni PII; sin keep-alive artificial.
@@ -237,7 +274,7 @@ Estado = verificado por pruebas automatizadas en este ciclo; no implica validaci
 | RF-03 | Altas/bajas con instrumento e historial | Verificado | secretaria, importacion005b; `RevisionPeriodo` |
 | RF-04 | Carreras, planes, unidades | Verificado | secretaria, importacion005b; `codigoLibre` corregido |
 | RF-05 | Control de carga horaria (32 hs) | Verificado técnicamente; referencia normativa pendiente | asistencia002 (`carga_temporal`) |
-| RF-06 | Asistencia por fecha/horario | Verificado; grilla diaria por encima de 800 ms con 10 clientes | asistencia002; perfil §7 |
+| RF-06 | Asistencia por fecha/horario | Verificado; grilla diaria con p95 de 717 ms con 10 clientes | asistencia002, navegador002; perfil §7 |
 | RF-07 | Licencias, paros, feriados | Verificado | ley647, cierre003 |
 | RF-08 | Licencias por designación, artículos, instrumentos | Verificado | ley647 |
 | RF-09 | Historial de licencias y documentos | Verificado | ley647, seguridad; S06 |
@@ -245,7 +282,7 @@ Estado = verificado por pruebas automatizadas en este ciclo; no implica validaci
 | RF-11 | IL-01 | Verificado | documentos004 |
 | RF-12 | IL-02 | Verificado | documentos004; perfil (PDF 0,2 s) |
 | RF-13 | Constancias de servicios | Verificado | documentos004; S06 (constancia ajena 403) |
-| RF-14 | Importación controlada | Lectura de 5.000 filas y aplicación de las primeras 300 con reintento | importacion005b, navegador005b; §7 |
+| RF-14 | Importación controlada | Planilla de 5.000 filas aplicada completa en 17 bloques (19 min) | importacion005b, navegador005b; §7 |
 | RF-15 | Usuarios, roles, trazabilidad, datos sensibles | Verificado; retención/finalidad pendientes de validación jurídica | seguridad, seguridad006 (S01–S12), matriz de rutas |
 | RF-16 | Reportes, filtros, búsquedas, exportaciones | Verificado tras corrección LIKE | seguridad006 S09, documentos004, perfil |
 

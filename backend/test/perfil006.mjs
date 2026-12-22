@@ -2,6 +2,7 @@
 // Uso, sobre una base recién migrada y sembrada:  lab backend N node test/perfil006.mjs [chico|inicial|x5] [concurrencia=10]
 // --solo-generar prepara la base. --reutilizar mide sobre una base ya preparada. --foco limita la carga a asistencia e importación.
 // --lecturas compara ambas proyecciones y mide solo asistencia, sin volver a importar.
+// --pendientes mide el Excel mensual con 1, 3 y 5 clientes simultáneos y aplica la importación hasta el último bloque.
 // El perfil chico también comprueba la confirmación del bloque final de la importación.
 // Mide con la API real y el throttler real (cada cliente virtual con su propia IP detrás de un proxy de confianza local).
 // No es un SLA: es una línea de base reproducible para comparar contra los objetivos propuestos en la SPEC.
@@ -139,7 +140,7 @@ async function ejecutarPerfil() {
       let data = buf; if ((r.headers.get('content-type') ?? '').includes('json')) data = JSON.parse(buf.toString() || 'null');
       return { status: r.status, data, bytes: buf.length };
     };
-    const S = (await loginCompleto(req, 'secretaria@demo.edu.ar', process.env.SEED_ADMIN_PASSWORD)).data.accessToken;
+    let S = (await loginCompleto(req, 'secretaria@demo.edu.ar', process.env.SEED_ADMIN_PASSWORD)).data.accessToken;
     const A = (await loginCompleto(req, 'admin@demo.edu.ar', process.env.SEED_ADMIN_PASSWORD)).data.accessToken;
     const pid = api.pid;
     const memoria = () => { const s = readFileSync(`/proc/${pid}/status`, 'utf8'); return { rssMB: +(/VmRSS:\s+(\d+)/.exec(s)[1] / 1024).toFixed(0), picoMB: +(/VmHWM:\s+(\d+)/.exec(s)[1] / 1024).toFixed(0) }; };
@@ -167,18 +168,25 @@ async function ejecutarPerfil() {
       return e;
     }
     const foco = process.argv.includes('--foco');
+    const pendientes = process.argv.includes('--pendientes');
     const fechaDia = (c, i) => `2026-0${3 + (i % 6)}-1${c % 10}`;
     const paginas = Math.max(1, Math.floor(P.designaciones / 50));
+    if (pendientes) {
+      for (const conc of [1, 3, 5]) {
+        await escenario(`planilla mensual XLSX, ${conc} simultáneos`, 'informe', S, '/secretaria/documentos/planilla-mensual?anio=2026&mes=3', { porCliente: 2, conc });
+      }
+    } else {
     await escenario('planilla diaria (50/página)', 'lectura', S, (c, i) =>
       `/asistencias?fecha=${fechaDia(c,i)}&pagina=${1 + (c + i) % paginas}`, { porCliente: foco ? 5 : 20 });
     await escenario('grilla por obligación (100/página)', 'lectura', S, (c, i) =>
       `/asistencias/obligaciones?desde=${fechaDia(c,i)}&hasta=${fechaDia(c,i)}&pagina=1&soloConFranjaORegistro=true`, { porCliente: foco ? 3 : 10 });
     await escenario('planilla mensual XLSX', 'informe', S, '/secretaria/documentos/planilla-mensual?anio=2026&mes=3', { porCliente: 3, conc: 1 });
+    }
     if (lecturas) {
       assert.ok(informe.escenarios.every(e => !e.errores), 'Errores HTTP durante las lecturas de asistencia');
       return;
     }
-    if (!foco) {
+    if (!foco && !pendientes) {
       const pags = Math.max(1, Math.floor(P.docentes / 50));
       await escenario('listado docentes (50/página)', 'lectura', S, (c, i) => `/docentes?pagina=${1 + ((c + i) % pags)}&porPagina=50`);
       await escenario('búsqueda docentes', 'lectura', S, (c, i) => `/docentes?buscar=PERFIL00${(c + i) % 10}`);
@@ -237,6 +245,45 @@ async function ejecutarPerfil() {
     assert.equal(repetida.data.lote.items.filter(i => i.estado === 'APLICADO').length, totales.filas);
     informe.importacion = { filas: P.filas, bytes: xlsx.length, msSubida, msPlan, msAplicar, aplicadas: ap.data.aplicados, restantes, ...memoria() };
     console.log('  importación', JSON.stringify(informe.importacion));
+    if (pendientes && restantes) {
+      // Cada bloque se vuelve a validar y confirmar. El último admite el modo atómico.
+      const bloques = [{ bloque: 1, msPlan, msAplicar, filas: totales.filas, ...memoria() }];
+      let quedan = restantes;
+      let sesion = performance.now();
+      const renovar = async () => {
+        S = (await loginCompleto(req, 'secretaria@demo.edu.ar', process.env.SEED_ADMIN_PASSWORD)).data.accessToken;
+        sesion = performance.now();
+      };
+      while (quedan) {
+        // El token de acceso dura 15 minutos y el lote completo tarda más. El login tiene su propio límite.
+        if (performance.now() - sesion > 480_000) await renovar();
+        t = performance.now();
+        const sig = await req(S, 'GET', ruta + '/plan');
+        const msP = ms(performance.now() - t);
+        assert.equal(sig.status, 200, 'validar el bloque ' + (bloques.length + 1));
+        assert.equal(sig.data.totales.errores, 0);
+        const final = sig.data.restantes === 0;
+        t = performance.now();
+        const r = await req(S, 'POST', ruta + '/aplicar', {
+          ...body, clave: randomUUID(), planHuella: sig.data.huella, modo: final ? 'ATOMICO' : 'PARCIAL',
+        });
+        const msA = ms(performance.now() - t);
+        assert.equal(r.status, 200, 'aplicar el bloque ' + (bloques.length + 1));
+        assert.equal(r.data.aplicados, sig.data.totales.filas);
+        assert.equal(r.data.pendientes, quedan - sig.data.totales.filas);
+        quedan = r.data.pendientes;
+        const b = { bloque: bloques.length + 1, msPlan: msP, msAplicar: msA, filas: r.data.aplicados, ...memoria() };
+        bloques.push(b);
+        console.log('  bloque', JSON.stringify(b));
+      }
+      if (performance.now() - sesion > 480_000) await renovar();
+      const lote = await req(S, 'GET', ruta);
+      assert.equal(lote.data.estado, 'APLICADO');
+      assert.equal(lote.data.items.filter(i => i.estado === 'APLICADO').length, P.filas);
+      informe.importacion.bloques = bloques;
+      informe.importacion.totalSeg = +(bloques.reduce((n, b) => n + b.msPlan + b.msAplicar, 0) / 1000).toFixed(1);
+      console.log('✔ Lote completo en', bloques.length, 'bloques', informe.importacion.totalSeg, 's', JSON.stringify(memoria()));
+    }
     if (escala === 'chico' && restantes) {
       const ultimo = await req(S, 'GET', ruta + '/plan');
       assert.equal(ultimo.status, 200);

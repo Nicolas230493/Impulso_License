@@ -39,27 +39,39 @@ async function cargarGrupos(tx: Tx, institucionId: string, desde: Date, hasta: D
     reemplazos: { where: reemplazos, orderBy: { id: 'asc' }, include: {
       suplentes: { where: { suplente: { institucionId } }, orderBy: { id: 'asc' }, include: { suplente: persona, coberturas: true } },
     } },
-    solicitudes: { where: solicitudes, select: { solicitud: { select: {
+    solicitudes: { where: solicitudes, orderBy: { solicitudId: 'asc' }, select: { solicitud: { select: {
       id: true, numero: true, docenteId: true, fechaDesde: true, fechaHasta: true, estado: true, diasComputados: true,
       reincorporacion: { select: { fechaEfectiva: true } }, coberturaAprobada: { select: { datos: true } },
     } } } },
   } satisfies Prisma.DesignacionSelect;
   const ambito = { docente: { institucionId }, sedeId: q.sedeId };
   if (grilla && +desde === +hasta && !q.docenteId && !q.designacionId && !q.cargoId && !q.ids) {
-    const agendas = await grilla.leer(tx, institucionId, desde, q.sedeId);
-    const novedades = await tx.designacion.findMany({
-      where: { ...ambito, OR: [
-        { asistencias: { some: asistencias } }, { reemplazos: { some: reemplazos } }, { solicitudes: { some: solicitudes } },
-      ] },
-      select: { id: true, ...hechos },
-    });
-    const porId = new Map(novedades.map(n => [n.id, n]));
+    // Se parte de los hechos del día y no de las designaciones: un OR de EXISTS correlacionados
+    // obligaba a PostgreSQL a evaluar tres subconsultas por cada designación del año.
+    const [agendas, filasAsistencia, filasReemplazo, filasSolicitud] = await Promise.all([
+      grilla.leer(tx, institucionId, desde, q.sedeId),
+      tx.asistencia.findMany({
+        where: { ...asistencias, designacion: ambito }, include: hechos.asistencias.include, orderBy: hechos.asistencias.orderBy,
+      }),
+      tx.reemplazo.findMany({ where: reemplazos, include: hechos.reemplazos.include, orderBy: hechos.reemplazos.orderBy }),
+      tx.solicitudDesignacion.findMany({
+        where: solicitudes, orderBy: hechos.solicitudes.orderBy,
+        select: { designacionId: true, ...hechos.solicitudes.select },
+      }),
+    ]);
+    const vacio = () => ({ asistencias: [] as typeof filasAsistencia, reemplazos: [] as typeof filasReemplazo,
+      solicitudes: [] as Omit<typeof filasSolicitud[number], 'designacionId'>[] });
+    const porId = new Map<string, ReturnType<typeof vacio>>();
+    const de = (id: string) => porId.get(id) ?? porId.set(id, vacio()).get(id)!;
+    for (const r of filasAsistencia) de(r.designacionId).asistencias.push(r);
+    for (const r of filasReemplazo) de(r.designacionId).reemplazos.push(r);
+    for (const { designacionId, ...s } of filasSolicitud) de(designacionId).solicitudes.push(s);
     // Una rectificación de vigencia puede dejar un hecho sin período en todo el año.
     // En ese caso usar la consulta general para conservar también la fila histórica y su orden.
     const ids = new Set(agendas.map(g => g.id));
-    if (!novedades.some(n => n.asistencias.length && !ids.has(n.id))) {
+    if (!filasAsistencia.some(r => !ids.has(r.designacionId))) {
       return agendas.filter(g => porId.get(g.id)?.asistencias.length || g.periodos.some(p => cruza(p, desde, hasta)))
-        .map(g => ({ ...g, ...(porId.get(g.id) ?? { asistencias: [], reemplazos: [], solicitudes: [] }) }));
+        .map(g => ({ ...g, ...(porId.get(g.id) ?? vacio()) }));
     }
   }
   return tx.designacion.findMany({
