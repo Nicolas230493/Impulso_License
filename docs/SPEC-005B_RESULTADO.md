@@ -3,6 +3,17 @@
 **Fecha:** 20/12/2026 · **Rama:** `main` · **Commit base:** `4e340ba` (con cambios locales sin commit de SPEC-004B, preservados)
 **Estado:** **RESUELTO TECNICAMENTE** — pendiente de revisión y aceptación del propietario. Sin push, sin despliegue, sin datos reales.
 
+## Revisión del 22/12/2026 · Importaciones grandes
+
+El mapeo v2 de planilla mensual admite hasta 5.000 filas de datos y 5.050 filas físicas por hoja, incluidos encabezados y firmas. Se conservan los límites de 20 hojas y 60 columnas y las comprobaciones del archivo. Los lotes v1 conservan su mapeo. Volver a subir con v2 un archivo leído con v1 genera un lote de revisión nuevo. La deduplicación por clave de fuente sigue reconociendo filas ya aplicadas.
+
+1. **Validar plan** muestra las primeras 300 filas listas como máximo, ordenadas por fila e ID. Cada fila lógica agrupa las designaciones de un DNI. El listado muestra 100 filas por página y coloca primero las incluidas en el plan.
+2. Si quedan filas listas fuera del plan, `restantes` indica cuántas. Solo se ofrece el modo parcial con motivo. La huella vincula el bloque ensayado, la versión de todos los candidatos y los cierres. Se conserva la autorización adicional para fuentes de años anteriores.
+3. **Confirmar aplicación** guarda los identificadores aprobados en la operación en curso. El servidor comprueba la versión de cada fila y registra su resultado. Si hay un corte, la misma clave reanuda esa selección. Las operaciones anteriores a este cambio que no tenían selección conservan su alcance original.
+4. Si quedan bloques, el lote sigue en `PARCIAL`. Para continuar hay que volver a validar y confirmar. El último bloque de hasta 300 filas admite el modo atómico. Su alcance se limita a esas filas. Las operaciones anteriores conservan sus recibos y su propia compensación.
+
+La prueba `backend/test/importacion005.cjs` incluye una reanudación con una segunda fila fuera de la selección. Verifica que solo la siguiente confirmación la aplique. En `backend/test/perfil006.mjs` se completó un lote de 500 filas en dos confirmaciones (300 y 200). En otro lote de 5.000 se analizaron todas y se aplicaron las primeras 300. La prueba unitaria del lector rechazó una hoja con 5.001 filas de datos dentro del margen de filas físicas.
+
 ## 1. Causa raíz y reproducción
 
 Se comprobaron **dos defectos de integración** en la pantalla de importación. Ninguno se detectaba con las pruebas de servicio porque esas pruebas llaman al backend directamente.

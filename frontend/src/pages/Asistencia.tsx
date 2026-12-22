@@ -29,6 +29,7 @@ type Totales = {
 };
 type Consulta = { pagina: number; total: number; resumen: Totales; filas: Obligacion[] };
 type Carga = { estado: EstadoAsistencia; tardanza: number; retiro: number; justificada: boolean; justificacion: string; aviso: '' | 'CON_AVISO' | 'SIN_AVISO' };
+type FilaMarcada = { x: Obligacion; c: Carga };
 type Historial = {
   id: string; incidencias: { id: string; clase: string; estado: string }[];
   historial: { version: number; fecha: string; actorId: string; nuevo: { estado?: string; motivo?: string | null; tardanza?: number; retiro?: number; evidencia?: string | null } }[];
@@ -103,10 +104,10 @@ export default function Asistencia() {
   );
 }
 
-function useObligaciones(ruta: string, desde: string, hasta: string, sedeId: string, pagina = 1) {
+function useObligaciones(ruta: string, desde: string, hasta: string, sedeId: string, pagina = 1, soloConFranjaORegistro?: boolean) {
   return useQuery({
-    queryKey: ['asistencia', ruta, desde, hasta, sedeId, pagina],
-    queryFn: async () => (await api.get<Consulta>('/asistencias/' + ruta, { params: { desde, hasta, sedeId: sedeId || undefined, pagina } })).data,
+    queryKey: ['asistencia', ruta, desde, hasta, sedeId, pagina, soloConFranjaORegistro],
+    queryFn: async () => (await api.get<Consulta>('/asistencias/' + ruta, { params: { desde, hasta, sedeId: sedeId || undefined, pagina, soloConFranjaORegistro } })).data,
   });
 }
 
@@ -116,31 +117,48 @@ function GrillaDiaria({ sedeId, registra, rectifica, acredita }: { sedeId: strin
   const qc = useQueryClient();
   const [fecha, setFecha] = useState(hoyISO());
   const [todas, setTodas] = useState(false);
-  const [cargas, setCargas] = useState<Record<string, Carga>>({});
-  const [lote, setLote] = useState<{ clave: string; filas: Obligacion[] }>();
+  const [pagina, setPagina] = useState(1);
+  const [cargas, setCargas] = useState<Record<string, FilaMarcada>>({});
+  const [lote, setLote] = useState<{ clave: string; filas: FilaMarcada[] }>();
   const [msg, setMsg] = useState<{ tipo: 'error' | 'exito'; textos: string[] }>();
   const [enviando, setEnviando] = useState(false);
   const [rectificar, setRectificar] = useState<Obligacion>();
   const [historial, setHistorial] = useState<string>();
-  const q = useObligaciones('obligaciones', fecha, fecha, sedeId);
-  useEffect(() => { setCargas({}); setLote(undefined); setMsg(undefined); }, [fecha, sedeId]);
+  const q = useObligaciones('obligaciones', fecha, fecha, sedeId, pagina, !todas);
+  useEffect(() => { setPagina(1); setCargas({}); setLote(undefined); setMsg(undefined); }, [fecha, sedeId]);
 
-  const filas = (q.data?.filas ?? []).filter((x) => todas || x.horario || x.registro);
-  const set = (x: Obligacion, c: Partial<Carga>) => setCargas({ ...cargas, [x.obligacionId!]: { ...(cargas[x.obligacionId!] ?? vacia), ...c } });
-  const marcadas = filas.filter((x) => x.obligacionId && cargas[x.obligacionId] && !x.registro && x.registrable);
-  const errores = marcadas.map((x) => ({ x, e: errorCarga(x, cargas[x.obligacionId!]) })).filter((v) => v.e);
+  const filas = q.data?.filas ?? [];
+  const set = (x: Obligacion, cambios: Partial<Carga>) => {
+    const id = x.obligacionId!;
+    const c = { ...(cargas[id]?.c ?? vacia), ...cambios };
+    if (c.estado !== 'PRESENTE') c.tardanza = c.retiro = 0;
+    if (c.estado !== 'AUSENTE' && !c.tardanza && !c.retiro) {
+      c.justificada = false;
+      c.justificacion = '';
+    }
+    setCargas({ ...cargas, [id]: { x, c } });
+  };
+  const quitar = (id: string) => {
+    const { [id]: _, ...resto } = cargas;
+    setCargas(resto);
+    setLote(undefined);
+    setMsg(undefined);
+  };
+  const marcadas = Object.values(cargas);
+  const errores = marcadas.map(({ x, c }) => ({ x, e: errorCarga(x, c) })).filter((v) => v.e);
 
   const enviar = async () => {
-    if (!lote) return;
+    if (!lote || enviando) return;
     setEnviando(true); setMsg(undefined);
     try {
       // La misma clave en cada reintento: el servidor devuelve el recibo sin duplicar.
-      await api.post('/asistencias/lote', { fecha, clave: lote.clave, registros: lote.filas.map((x) => cuerpo(x, cargas[x.obligacionId!])) });
+      await api.post('/asistencias/lote', { fecha, clave: lote.clave, registros: lote.filas.map(({ x, c }) => ({ ...cuerpo(x, c), version: 0 })) });
       setLote(undefined); setCargas({});
-      setMsg({ tipo: 'exito', textos: [`Se registraron ${lote.filas.length} obligaciones.`] });
+      setMsg({ tipo: 'exito', textos: [lote.filas.length === 1 ? 'Se registró una obligación.' : `Se registraron ${lote.filas.length} obligaciones.`] });
       await qc.invalidateQueries({ queryKey: ['asistencia'] });
     } catch (e) {
-      setMsg({ tipo: 'error', textos: [...mensajesError(e), esConflicto(e) ? 'Otra persona registró alguna franja. Actualice la grilla y rectifique con motivo.' : 'No se guardó ninguna fila. Puede reintentar: el lote es atómico.'] });
+      setMsg({ tipo: 'error', textos: [...mensajesError(e), esConflicto(e) ? 'Revise la grilla actualizada antes de volver a enviar.' : 'Si perdió la conexión, reintente desde esta ventana para recuperar el resultado sin duplicar registros.'] });
+      if (esConflicto(e)) await qc.invalidateQueries({ queryKey: ['asistencia'] });
     } finally { setEnviando(false); }
   };
 
@@ -149,13 +167,14 @@ function GrillaDiaria({ sedeId, registra, rectifica, acredita }: { sedeId: strin
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Input type="date" aria-label="Fecha" value={fecha} max={hoyISO()} onChange={(e) => e.target.value && setFecha(e.target.value)} className="w-44" />
         <label className="flex items-center gap-2 text-sm text-slate-600">
-          <input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} /> Incluir jornadas no programadas o sin horario acreditado
+          <input type="checkbox" checked={todas} onChange={(e) => { setTodas(e.target.checked); setPagina(1); }} /> Incluir jornadas no programadas o sin horario acreditado
         </label>
-        {registra && <Boton className="ml-auto" disabled={!marcadas.length || !!errores.length} onClick={() => setLote({ clave: clave(), filas: marcadas })}>
+        {registra && <Boton className="ml-auto" disabled={!marcadas.length || !!errores.length} onClick={() => { setMsg(undefined); setLote({ clave: clave(), filas: marcadas }); }}>
           Previsualizar lote ({marcadas.length})
         </Boton>}
       </div>
-      {msg && <div className="mb-4"><Alerta tipo={msg.tipo} mensajes={msg.textos} /></div>}
+      {marcadas.length >= 200 && <Alerta tipo="info">El lote admite hasta 200 filas. Guárdelo para continuar con las demás.</Alerta>}
+      {msg && !lote && <div className="mb-4"><Alerta tipo={msg.tipo} mensajes={msg.textos} /></div>}
       {!!errores.length && <div className="mb-4"><Alerta mensajes={errores.map((v) => `${persona(v.x.docente)} ${franja(v.x)}: ${v.e}`)} /></div>}
       {q.data && <p className="mb-2 text-xs text-slate-500">
         {q.data.resumen.programadas} programadas · {q.data.resumen.registradas} registradas · {q.data.resumen.pendientes} pendientes · {q.data.resumen.conflictos} con conflicto
@@ -198,7 +217,8 @@ function GrillaDiaria({ sedeId, registra, rectifica, acredita }: { sedeId: strin
                           </div>
                         </div>
                       ) : x.registrable && registra ? (
-                        <CargaFila x={x} c={cargas[x.obligacionId!]} set={(c) => set(x, c)} quitar={() => { const { [x.obligacionId!]: _, ...resto } = cargas; setCargas(resto); }} />
+                        marcadas.length >= 200 && !cargas[x.obligacionId!] ? <span>Complete el lote actual</span> :
+                        <CargaFila x={x} c={cargas[x.obligacionId!]?.c} set={(c) => set(x, c)} quitar={() => quitar(x.obligacionId!)} />
                       ) : <span className="text-xs text-slate-400">{x.horario ? 'No registrable hasta resolver el conflicto' : '—'}</span>}
                     </td>
                   </tr>
@@ -207,22 +227,26 @@ function GrillaDiaria({ sedeId, registra, rectifica, acredita }: { sedeId: strin
             </table>
           </div>
         )}
+        {q.data && (q.data.total > 100 || pagina > 1) && <Paginacion pagina={pagina} porPagina={100} total={q.data.total} onCambiar={setPagina} />}
       </Tarjeta>
       <Modal abierto={!!lote} titulo="Confirmar lote de asistencia" onCerrar={() => !enviando && setLote(undefined)} ancho="max-w-2xl">
-        <p className="mb-3 text-sm text-slate-600">Fecha {fecha}. Se guarda todo o nada; si falla la conexión puede reintentar sin duplicar.</p>
+        <p className="mb-3 text-sm text-slate-600">Fecha {fecha}. Se guardan juntas las filas marcadas en todas las páginas.</p>
+        {msg?.tipo === 'error' && <Alerta mensajes={msg.textos} />}
         <ul className="mb-4 max-h-80 divide-y overflow-y-auto text-sm">
-          {lote?.filas.map((x) => { const c = cargas[x.obligacionId!]; return (
+          {lote?.filas.map(({ x, c }) => (
             <li key={x.obligacionId} className="flex justify-between gap-2 py-1.5">
               <span>{persona(x.docente)} · {franja(x)}</span>
               <span className="text-slate-600">{ASISTENCIA[c.estado]}{c.tardanza ? ` · tardanza ${c.tardanza}` : ''}{c.retiro ? ` · retiro ${c.retiro}` : ''}{c.justificada ? ' · justificada' : ''}</span>
-            </li>); })}
+              <button type="button" disabled={enviando} className="text-marca-700" onClick={() => quitar(x.obligacionId!)}>Quitar</button>
+            </li>
+          ))}
         </ul>
         <div className="flex justify-end gap-2">
           <Boton variante="fantasma" disabled={enviando} onClick={() => setLote(undefined)}>Volver</Boton>
           <Boton cargando={enviando} onClick={enviar}>Registrar {lote?.filas.length}</Boton>
         </div>
       </Modal>
-      {rectificar && <Rectificar x={rectificar} fecha={fecha} opciones={(q.data?.filas ?? []).filter((y) => y.designacionId === rectificar.designacionId && y.docente.id === rectificar.docente.id && y.registrable && !y.registro)}
+      {rectificar && <Rectificar x={rectificar} fecha={fecha}
         cerrar={() => setRectificar(undefined)} listo={async () => { setRectificar(undefined); await qc.invalidateQueries({ queryKey: ['asistencia'] }); }} />}
       {historial && <VerHistorial id={historial} cerrar={() => setHistorial(undefined)} />}
     </>
@@ -268,10 +292,28 @@ function CamposNovedad({ x, v, set }: { x: Obligacion; v: Carga; set: (c: Partia
   );
 }
 
-function Rectificar({ x, fecha, opciones, cerrar, listo }: { x: Obligacion; fecha: string; opciones: Obligacion[]; cerrar: () => void; listo: () => Promise<void> }) {
+// La fila sin franja y sus posibles destinos pueden aparecer en páginas distintas.
+async function franjasLibres(fecha: string, designacionId: string, docenteId: string, signal: AbortSignal) {
+  const opciones: Obligacion[] = [];
+  for (let pagina = 1; ; pagina++) {
+    const { data } = await api.get<Consulta>('/asistencias/obligaciones', {
+      params: { desde: fecha, hasta: fecha, designacionId, docenteId, pagina }, signal,
+    });
+    opciones.push(...data.filas.filter(y => y.horario && y.registrable && !y.registro));
+    if (pagina * 100 >= data.total || !data.filas.length) return opciones;
+  }
+}
+
+function Rectificar({ x, fecha, cerrar, listo }: { x: Obligacion; fecha: string; cerrar: () => void; listo: () => Promise<void> }) {
   const r = x.registro!;
   const legado = !x.horario;
-  const [destino, setDestino] = useState(legado ? opciones[0]?.obligacionId ?? '' : x.obligacionId!);
+  const libres = useQuery({
+    queryKey: ['asistencia', 'franjasLibres', fecha, x.designacionId, x.docente.id],
+    queryFn: ({ signal }) => franjasLibres(fecha, x.designacionId, x.docente.id, signal),
+    enabled: legado,
+  });
+  const opciones = libres.data ?? [];
+  const [destino, setDestino] = useState('');
   const [v, setV] = useState<Carga>({ estado: r.estado, tardanza: r.tardanza, retiro: r.retiro, justificada: r.justificada, justificacion: r.justificacion ?? '', aviso: r.aviso ?? '' });
   const [motivo, setMotivo] = useState('');
   const [evidencia, setEvidencia] = useState('');
@@ -280,9 +322,10 @@ function Rectificar({ x, fecha, opciones, cerrar, listo }: { x: Obligacion; fech
   const objetivo = legado ? opciones.find((y) => y.obligacionId === destino) : x;
   const invalido = objetivo ? errorCarga(objetivo, v) : 'Elija la franja acreditada';
   const guardar = async () => {
+    if (!objetivo || invalido || enviando) return;
     setEnviando(true); setError(undefined);
     try {
-      await api.post(`/asistencias/${r.id}/rectificar`, { ...cuerpo(objetivo!, v), fecha, version: r.version, motivo: motivo.trim(), evidencia: evidencia.trim() || undefined });
+      await api.post(`/asistencias/${r.id}/rectificar`, { ...cuerpo(objetivo, v), fecha, version: r.version, motivo: motivo.trim(), evidencia: evidencia.trim() || undefined });
       await listo();
     } catch (e) {
       setError([...mensajesError(e), ...(esConflicto(e) ? ['El registro cambió mientras lo editaba. Cierre y vuelva a abrir.'] : [])]);
@@ -292,8 +335,9 @@ function Rectificar({ x, fecha, opciones, cerrar, listo }: { x: Obligacion; fech
     <Modal abierto titulo={legado ? 'Vincular registro diario a una franja' : 'Rectificar asistencia'} onCerrar={() => !enviando && cerrar()}>
       <form className="space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); void guardar(); }}>
         <p className="text-slate-600">{persona(x.docente)} · {fecha} · versión actual {r.version}. La versión anterior queda en el historial.</p>
-        {legado && (opciones.length ? (
+        {legado && (libres.isLoading ? <Cargando /> : libres.error ? <Alerta mensajes={mensajesError(libres.error)} /> : opciones.length ? (
           <Select aria-label="Franja" value={destino} onChange={(e) => setDestino(e.target.value)}>
+            <option value="">Seleccione una franja</option>
             {opciones.map((y) => <option key={y.obligacionId} value={y.obligacionId!}>{franja(y)} · {y.minutos} min</option>)}
           </Select>
         ) : <Alerta mensajes={['No hay franjas acreditadas libres para esta designación y fecha. Acredite primero el horario.']} />)}

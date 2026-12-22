@@ -89,7 +89,7 @@ async function casos(app,db){
   ]);
   const L1=await imp.analizarPlanilla(a,archivoL1);
   const mapeo=await db.mapeoImportacion.findUniqueOrThrow({where:{id:L1.mapeoId}});
-  assert.equal(mapeo.tipo,'PLANILLA_MENSUAL'); assert.equal(mapeo.version,1); assert.match(mapeo.huella,/^[a-f0-9]{64}$/);
+  assert.equal(mapeo.tipo,'PLANILLA_MENSUAL'); assert.equal(mapeo.version,2); assert.match(mapeo.huella,/^[a-f0-9]{64}$/);
   assert.equal(L1.periodoFuente,'2026-03'); assert.equal(L1.legado,false); assert.ok(L1.tamanio>0);
   await protegida(db.$executeRaw`UPDATE "MapeoImportacion" SET nombre='x' WHERE id=${mapeo.id}`);
   assert.ok(L1.items.every(i=>/^[a-f0-9]{64}$/.test(i.claveFuente)),'clave de fuente por fila');
@@ -217,6 +217,28 @@ async function casos(app,db){
   const r4=await imp.aplicar(a,L4.id,{clave:k4,planHuella:p4.huella,modo:'PARCIAL',motivo:'Corte simulado'});
   assert.equal(r4.aplicacion.estado,'APLICADO'); assert.equal(r4.aplicados,2); assert.equal(r4.lote.estado,'APLICADO');
   assert.equal(await docentesDe(dni(7))+await docentesDe(dni(8)),2);
+  // La operación interrumpida solo aprobó la primera fila. El reintento no debe absorber la siguiente.
+  const bloques=await imp.analizarPlanilla(a,await planilla('MAYO 2026','mayo 2026',[
+    fila('BLOQUE, Primero',dni(101),4,'I','0510/26 (04/05/26 - Cont)','Práctica I','1','PEP'),
+    fila('BLOQUE, Segundo',dni(102),4,'I','0511/26 (04/05/26 - Cont)','Práctica II','1','PEP'),
+  ]));
+  const claveBloque=clave(), planBloque=await imp.plan(a,bloques.id);
+  await db.importacionLote.update({where:{id:bloques.id},data:{estado:'APLICANDO',version:{increment:1}}});
+  await db.importacionAplicacion.create({data:{institucionId:inst.id,loteId:bloques.id,tipo:'APLICACION',modo:'PARCIAL',
+    clave:claveBloque,planHuella:planBloque.huella,estado:'APLICANDO',motivo:'Corte entre bloques',actorId:usuario.id,
+    resultado:{seleccion:[planBloque.filas[0].id]}}});
+  const operacion={clave:claveBloque,planHuella:planBloque.huella,modo:'PARCIAL'};
+  const primero=await imp.aplicar(a,bloques.id,operacion);
+  assert.equal(primero.aplicados,1);
+  assert.equal(primero.pendientes,1);
+  assert.equal(primero.lote.estado,'PARCIAL');
+  assert.equal((await imp.aplicar(a,bloques.id,operacion)).aplicacion.id,primero.aplicacion.id);
+  assert.equal(await docentesDe(dni(102)),0);
+  const segundo=await aplicarPlan(bloques);
+  assert.equal(segundo.p.filas.length,1);
+  assert.equal(segundo.p.filas[0].id,planBloque.filas[1].id);
+  assert.equal(segundo.r.lote.estado,'APLICADO');
+  assert.equal(await docentesDe(dni(102)),1);
   console.log('I12 OK');
 
   // ── I13 + I14: plan obsoleto y lote multimes con un mes cerrado (enero: aún sin designaciones activas) ──

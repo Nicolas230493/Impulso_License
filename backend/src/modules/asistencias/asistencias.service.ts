@@ -3,9 +3,10 @@ import { Prisma } from '@prisma/client';
 import { P } from '../../common/permisos';
 import { fechaCivil } from '../cargos/vigencia';
 import { registrarCaso } from '../cargos/incidencias';
-import { ConsultaDto, LoteDto, RectificarDto } from './asistencias.dto';
+import { ConsultaObligacionesDto, LoteDto, RectificarDto } from './asistencias.dto';
 import { bloquearCalendario, ventana } from './calendario';
 import { exigirMesesAbiertos } from '../cierres/periodo';
+import { AgendaDiaria } from './agenda-diaria';
 import { franjas } from './horario';
 import { clasificar, huella, json, proyectarObligaciones, totales } from './obligaciones';
 import { bloquearDocente, vigenteEn, alCorte } from '../cargos/vigencia';
@@ -18,16 +19,17 @@ import { NovedadDto, PlanillaAsistenciaDto } from './asistencias.dto';
 
 @Injectable()
 export class AsistenciasService {
+  private readonly agenda = new AgendaDiaria();
   constructor(private prisma: PrismaService, private auditoria: AuditoriaService) {}
 
   /** Planilla diaria: designaciones vigentes con su registro y si el docente está de licencia ese día. */
-  async planilla(a: Actor, fechaStr?: string) {
+  async planilla(a: Actor, fechaStr?: string, pagina?: number) {
     const fecha = fechaStr ? fechaCivil(fechaStr) : hoy();
+    const porPagina = 50;
+    const where = { docente: { institucionId: a.institucionId }, periodos: { some: vigenteEn(fecha) } };
     const designaciones = await this.prisma.designacion.findMany({
-      where: {
-        docente: { institucionId: a.institucionId },
-        periodos: {some:vigenteEn(fecha)},
-      },
+      where,
+      ...(pagina && { skip: (pagina - 1) * porPagina, take: porPagina }),
       include: {
         docente: { select: { id: true, apellido: true, nombre: true, legajo: true } },
         periodos:{where:vigenteEn(fecha)},cargo: true, curso: true, espacio: true,
@@ -38,10 +40,11 @@ export class AsistenciasService {
           select: { solicitud: { select: { id: true, numero: true, reincorporacion: { select: { fechaEfectiva: true } } } } },
         },
       },
-      orderBy: [{ docente: { apellido: 'asc' } }],
+      orderBy: [{ docente: { apellido: 'asc' } }, { id: 'asc' }],
     });
     return {
       fecha,
+      ...(pagina && { pagina, porPagina, total: await this.prisma.designacion.count({ where }) }),
       filas: designaciones.map(g=>alCorte(g,fecha)).map(({ asistencias, solicitudes, ...d }) => {
         const hs=franjas(d,fecha);
         const propios=asistencias.filter(x=>x.docenteId===d.docenteId);
@@ -52,7 +55,7 @@ export class AsistenciasService {
   }
 
 
-  consultar(a:Actor,q:ConsultaDto,modo='obligaciones'){
+  consultar(a:Actor,q:ConsultaObligacionesDto,modo='obligaciones'){
     const {desde,hasta}=ventana(q.desde,q.hasta,62);
     const pagina=q.pagina??1;
     return this.prisma.$transaction(async tx=>{
@@ -60,8 +63,14 @@ export class AsistenciasService {
       if(q.docenteId)await tx.docente.findFirstOrThrow({where:{institucionId:a.institucionId,id:q.docenteId}});
       if(q.designacionId)await tx.designacion.findFirstOrThrow({where:{docente:{institucionId:a.institucionId},id:q.designacionId}});
       if(q.cargoId)await tx.cargo.findFirstOrThrow({where:{institucionId:a.institucionId,id:q.cargoId}});
-      const todas=await proyectarObligaciones(tx,a.institucionId,desde,hasta,q);
-      const filas=modo==='conflictos'?todas.filter(x=>x.conflictos.length):todas;
+      const todas=await proyectarObligaciones(tx,a.institucionId,desde,hasta,q,modo==='obligaciones' ? this.agenda : undefined);
+      // Filtrar antes de paginar para no ocultar franjas detrás de páginas vacías.
+      // El resumen sigue contando la jornada completa, incluidos los conflictos sin horario.
+      let filas = todas;
+      if (modo === 'conflictos') filas = todas.filter(x => x.conflictos.length);
+      if (modo === 'obligaciones' && q.soloConFranjaORegistro === 'true') {
+        filas = todas.filter(x => x.horario || x.registro);
+      }
       return {pagina,total:filas.length,resumen:totales(todas),filas:modo==='resumen'?[]:filas.slice((pagina-1)*100,pagina*100)};
     },{isolationLevel:'RepeatableRead',timeout:30000});
   }

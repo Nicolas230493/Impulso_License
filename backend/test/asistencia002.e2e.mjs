@@ -22,11 +22,22 @@ async function verificar(token,method,path,body,status=200){
   return r.data;
 }
 await verificar(docente,'GET',base+'obligaciones'+q,undefined,403);
+const completa=await verificar(secretaria,'GET','/asistencias?fecha='+fecha);
+const primera=await verificar(secretaria,'GET','/asistencias?fecha='+fecha+'&pagina=1');
+assert.equal(primera.total,completa.filas.length);
+assert.equal(primera.porPagina,50);
+assert.deepEqual(primera.filas,completa.filas.slice(0,50));
+await verificar(secretaria,'GET','/asistencias?fecha='+fecha+'&pagina=0',undefined,400);
 const filas=await verificar(secretaria,'GET',base+'obligaciones'+q);
+const visibles=await verificar(secretaria,'GET',base+'obligaciones'+q+'&soloConFranjaORegistro=true');
+assert.deepEqual(visibles.filas,filas.filas.filter(y=>y.horario||y.registro));
+assert.deepEqual(visibles.resumen,filas.resumen);
+await verificar(secretaria,'GET',base+'obligaciones'+q+'&soloConFranjaORegistro=otro',undefined,400);
 const x=filas.filas.find(x=>x.registrable);
 assert(x);
 const r={designacionId:x.designacionId,obligacionId:x.obligacionId,version:0,estado:'PRESENTE',tardanza:5};
 const lote={fecha,clave:randomUUID(),registros:[r]};
+await verificar(secretaria,'POST',base+'lote',{...lote,registros:[{...r,version:undefined}]},400);
 await verificar(secretaria,'POST',base+'lote',{...lote,registros:[r,r]},400);
 const recibo=await verificar(secretaria,'POST',base+'lote',lote,201);
 assert.deepEqual(await verificar(secretaria,'POST',base+'lote',lote,201),recibo);

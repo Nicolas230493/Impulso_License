@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { setTimeout as esperar } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 const suite=process.argv[2];
-assert(['smoke','secretaria','ley647','seguridad','asistencia002','cierre003','integridad-http','documentos004','navegador004b','importacion005b','navegador005b','navegador005b-reproduccion','seguridad006','tareas007'].includes(suite));
+assert(['smoke','secretaria','ley647','seguridad','asistencia002','cierre003','integridad-http','documentos004','navegador002','navegador004b','importacion005b','navegador005b','navegador005b-reproduccion','seguridad006','tareas007'].includes(suite));
 assert.equal(process.env.NODE_ENV,'test');
 const api=process.env.API_URL;
 assert.equal(api,'http://127.0.0.1:'+process.env.PORT+'/api');

@@ -107,8 +107,9 @@ export class DocumentosService {
         where: { docente: { institucionId: a.institucionId }, ...enVentana(desde,hasta) },
         include: {
           periodos:true,
-          docente: { select: { id: true, apellido: true, nombre: true, dni: true } }, cargo: true, espacio: { include: { carrera: true } }, sede: true,
-          asistencias: { where: { fecha: { gte: desde, lte: hasta } }, orderBy: { fecha: 'asc' } },
+          docente: { select: { apellido: true, nombre: true, dni: true } }, cargo: { select: { tipo: true } },
+          espacio: { select: { anioCarrera: true, division: true } },
+          asistencias: { where: { fecha: { gte: desde, lte: hasta } }, select: { fecha: true } },
           solicitudes: {
             where: { solicitud: { estado: { in: OTORGADAS }, fechaDesde: { lte: hasta }, fechaHasta: { gte: desde } } },
             select: { solicitud: { select: { docenteId:true,institucionId:true,incidencias:revisiones,fechaDesde: true, fechaHasta: true, continua: true, motivoNomenclador: { select: { codigo: true, agrupacion: true } } } } },
@@ -124,6 +125,14 @@ export class DocumentosService {
       return {...g,atributos:t};
     });
     const franjas=await proyectarObligaciones(this.prisma,a.institucionId,desde,hasta);
+    // Una pasada para los listados. La conciliación global se calcula por separado sobre el original.
+    const porDesignacion = new Map<string, typeof franjas>();
+    for (const x of franjas) {
+      if (x.reemplazoDocenteId) continue;
+      const grupo = porDesignacion.get(x.designacionId);
+      if (grupo) grupo.push(x);
+      else porDesignacion.set(x.designacionId, [x]);
+    }
     const habiles = diasHabiles(anio, mes, dias);
     const wb = new ExcelJS.Workbook();
     wb.creator = NOMBRE_APP;
@@ -157,10 +166,10 @@ export class DocumentosService {
           else if (agr >= 4) otras.push(texto);
           else { lic.push(texto); diasLic += diasCorridos(ini, fin); }
         }
-        const propias=franjas.filter(x=>x.designacionId===d.id&&!x.reemplazoDocenteId);
+        const propias = porDesignacion.get(d.id) ?? [];
         const resumen=totales(propias);
         resumenes.set(d.id, resumen);
-        const fechas = (pred: (x: (typeof d.asistencias)[number]) => boolean) => propias.filter(x=>x.clasificacion==='AUSENTE'&&x.registro&&pred(x.registro)).map(x=>dm(x.registro!.fecha)+' '+x.horario?.horaDesde);
+        const fechas = (pred: (x: NonNullable<typeof propias[number]['registro']>) => boolean) => propias.filter(x=>x.clasificacion==='AUSENTE'&&x.registro&&pred(x.registro)).map(x=>dm(x.registro!.fecha)+' '+x.horario?.horaDesde);
         justif.push(...fechas((x) => x.estado === 'AUSENTE' && x.justificada));
         const paro=resumen.paros;
         const injust = fechas((x) => x.estado === 'AUSENTE' && !x.justificada);

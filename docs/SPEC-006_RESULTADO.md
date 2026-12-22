@@ -18,7 +18,7 @@ Equipo: Intel Celeron N4020 (2 núcleos), 7,6 GB; Node 22.24.0.
 | Defectos confirmados y corregidos | 3: comodines LIKE sin escapar (bajo); plan de importación cuadrático (medio, disponibilidad); `unzipper` Zip Slip transitivo (alto en npm audit, no alcanzable) |
 | H-015 | Node 22 unificado (`.nvmrc` 22.24.0, engines `>=22.12.0 <23`, CI desde `.nvmrc`) |
 | H-016 | Readiness real; CI falla si la API no queda lista; E2E con guard DB-008 en CI |
-| H-013 | Perfil sintético inicial medido; 2 puntos no cumplen el objetivo propuesto (§7) |
+| H-013 | Revisión del 22/12 en §7. Cumplen la planilla paginada y el Excel mensual. La grilla aún supera 800 ms y falta medir la aplicación de las 5.000 filas completas. |
 | Tareas programadas | Exclusión entre réplicas e idempotencia por ventana (detalle en SPEC-007) |
 | Backup/restore | Ensayado con hashes; RPO/RTO propuestos |
 
@@ -116,6 +116,8 @@ Datos sensibles: categorías presentes (DNI, CUIL, causas y certificados médico
 
 ## 7. CAL-002 — Rendimiento y resiliencia (H-013, Q04–Q06)
 
+### Línea de base del 20/12/2026
+
 `test/perfil006.mjs [chico|inicial|x5]`: genera datos rotulados PERFIL respetando todos los triggers (período inicial,
 edición de horario y franjas, obligación por día) y mide con la API real y el throttler real (cada cliente virtual con su
 IP detrás de un proxy local de confianza). Perfil **inicial**: 200 agentes, 700 designaciones, 150.500 asistencias, 3.000
@@ -132,7 +134,7 @@ p95 ≤ 800 ms, escritura simple p95 ≤ 1,5 s, informe mensual ≤ 15 s, 0 erro
 | Panel | 100 | 190 | 275 | 49,4 | 21 ms | cumple |
 | Auditoría | 100 | 99 | 157 | 94 | 12 ms | cumple |
 | Alta de borrador (escritura) | 50 | 266 | 497 | 33,2 | 28 ms | cumple |
-| Planilla mensual (JSON) | 3 | 4.955 | 5.550 | — | 4,7 s | cumple (≤ 15 s) |
+| Planilla mensual (XLSX) | 3 | 4.955 | 5.550 | — | 4,7 s | cumple (≤ 15 s) |
 | IL-02 PDF | 3 | 222 | 232 | — | 0,1 s | cumple |
 | Informe licencias XLSX | 3 | 827 | 1.509 | — | 0,9 s | cumple |
 | Importación 5.000 filas | 1 | — | — | — | — | rechazada por tope de hoja (400 claro); plan ≈ 79 ms/fila → **> ~1.400 filas excede el timeout de 120 s** |
@@ -142,7 +144,7 @@ Errores: 0 (ningún 5xx). RSS de la API 200–440 MB. EXPLAIN ANALYZE: asistenci
 índice 1,8 ms; docentes y licencias por período con seq scan de 0,6–2,3 ms (tablas chicas: un índice adicional no se
 justifica todavía; revisar con ×5).
 
-**Riesgos residuales H-013 (no corregidos, requieren decisión de diseño):**
+**Problemas observados en la línea de base del 20/12**
 - Planilla diaria de asistencia: devuelve todas las designaciones vigentes (700 → 1,5 MB) y su armado cuesta ~318 ms de CPU;
   con 10 clientes simultáneos hay cola en el único hilo. Propuesta: paginar/filtrar por sede o curso y seleccionar campos.
 - Planilla mensual: ~4,7 s de CPU que bloquean el hilo; con varias simultáneas afecta a todos. Propuesta: trabajo
@@ -150,6 +152,44 @@ justifica todavía; revisar con ×5).
 - Plan de importación: transacción de ensayo única con timeout 120 s; lotes > ~1.400 filas fallan en este hardware.
   Propuesta: plan asíncrono por lotes con progreso, conservando la huella.
 - Perfil ×5 no ejecutado (la generación inicial tomó 6 min en este equipo); el script lo admite.
+
+### Revisión del 22/12/2026
+
+Mismo equipo, Node 22.24.0, PostgreSQL 16.16 en DB-008 y datos sintéticos. La generación de 200 agentes, 700
+designaciones, 150.500 asistencias y 3.000 licencias llevó 574 s. La base ocupó 296 MB al inicio y 311 MB tras
+ensayar la importación. Los tiempos incluyen la respuesta HTTP. El perfil de lectura usa diez clientes y el de
+Excel usa uno. Las lecturas se hicieron sin escrituras concurrentes de usuarios.
+
+| Operación | Solicitudes | p50 en ms | p95 en ms | Solicitudes/s | Errores HTTP |
+|---|---:|---:|---:|---:|---:|
+| Planilla diaria, 50 designaciones por página | 200 | 432 | 689 | 21,6 | 0 |
+| Grilla diaria de la pantalla, hasta 100 obligaciones por página | 100 | 1.024 | **1.492** | 9,1 | 0 |
+| Planilla mensual XLSX, marzo de 2026 | 3 | 1.917 | 2.275 | 0,5 | 0 |
+
+- **Planilla diaria.** La nueva opción de paginación cumple el objetivo de 800 ms. Sin `pagina`, la ruta anterior
+  mantiene la respuesta completa. Los 4.267 ms históricos corresponden a esa respuesta completa.
+- **Grilla por obligación.** La primera medición de esta pantalla dio 3.148 ms de p95 en 30 solicitudes. La última
+  dio 1.492 ms en 100 solicitudes. **Sigue por encima de los 800 ms propuestos**. La grilla calcula los conflictos y
+  totales de toda la jornada antes de paginar. Se comparte una agenda por proceso durante un máximo de 30 s solo si
+  coinciden institución, sede, año e instantánea de PostgreSQL en lecturas `RepeatableRead`. Las escrituras pueden
+  reducir la reutilización. Las asistencias, licencias y suplencias se consultan en cada petición. Se compararon las
+  2.117 filas con la consulta general del 10/03/2025, 10/03/2026 y 15/03/2026, sin diferencias.
+- **Excel mensual.** La agrupación por designación evita recorrer toda la lista por cada docente. Los tres archivos
+  se generaron por debajo de 15 s. Sigue pendiente medir varias exportaciones simultáneas.
+- **Importación.** La hoja de 5.000 filas de datos y 237.368 bytes se analizó en 7,6 s. La vista previa de las
+  primeras 300 filas llevó 20,0 s y su aplicación parcial 49,5 s. El reintento con la misma clave recuperó el
+  mismo recibo y dejó 4.700 filas pendientes. El proceso de la API alcanzó 971 MiB de memoria residente.
+  Esta prueba cubre la lectura de todo el archivo y la aplicación del primer bloque. Falta medir el proceso hasta
+  completar los 17 bloques y revisar memoria y tiempos de espera del servidor antes de desplegar.
+- **Cierre del lote.** En otra base se completaron 500 filas en dos confirmaciones, 300 en modo parcial y
+  200 en modo atómico, sin pendientes. El servidor rechazó con 409 la primera solicitud de aplicar las 500 de una
+  vez. Con otras pruebas en ejecución, la primera aplicación tardó 68,3 s. En esa corrida del perfil chico, los
+  p95 fueron 955 ms en la planilla paginada, 717 ms en la grilla y 1.116 ms en el Excel. Los tiempos dependen
+  de la carga del equipo. Para reproducir ese ensayo en una base nueva usar `chico 10 --foco`.
+- **Reproducción.** En una base DB-008 recién migrada y sembrada, ejecutar `node test/perfil006.mjs inicial 10 --solo-generar`
+  mediante el lanzador del laboratorio. En la misma base ejecutar `inicial 10 --reutilizar --foco` una sola vez para
+  incluir la importación. Usar `inicial 10 --reutilizar --lecturas` para comparar resultados y repetir las mediciones
+  de asistencia. Queda pendiente el perfil ×5.
 
 **Resiliencia (Q06):** tareas programadas con lease y unicidad por ventana (dos instancias, caída con lease vencido,
 reintentos 5/10/20 min con tope 3, catch-up y atrasos — `tareas007`); importación idempotente por clave y huella
@@ -197,15 +237,15 @@ Estado = verificado por pruebas automatizadas en este ciclo; no implica validaci
 | RF-03 | Altas/bajas con instrumento e historial | Verificado | secretaria, importacion005b; `RevisionPeriodo` |
 | RF-04 | Carreras, planes, unidades | Verificado | secretaria, importacion005b; `codigoLibre` corregido |
 | RF-05 | Control de carga horaria (32 hs) | Verificado técnicamente; referencia normativa pendiente | asistencia002 (`carga_temporal`) |
-| RF-06 | Asistencia por fecha/horario | Verificado; rendimiento de la planilla diaria no cumple el objetivo con 10 clientes | asistencia002; perfil §7 |
+| RF-06 | Asistencia por fecha/horario | Verificado; grilla diaria por encima de 800 ms con 10 clientes | asistencia002; perfil §7 |
 | RF-07 | Licencias, paros, feriados | Verificado | ley647, cierre003 |
 | RF-08 | Licencias por designación, artículos, instrumentos | Verificado | ley647 |
 | RF-09 | Historial de licencias y documentos | Verificado | ley647, seguridad; S06 |
-| RF-10 | Planillas mensuales y cierres | Verificado | cierre003; S07 (cierre ≠ reapertura); planilla mensual 5 s |
+| RF-10 | Planillas mensuales y cierres | Verificado | cierre003; S07 (cierre ≠ reapertura); planilla mensual XLSX p95 de 2,3 s |
 | RF-11 | IL-01 | Verificado | documentos004 |
 | RF-12 | IL-02 | Verificado | documentos004; perfil (PDF 0,2 s) |
 | RF-13 | Constancias de servicios | Verificado | documentos004; S06 (constancia ajena 403) |
-| RF-14 | Importación controlada | Verificado hasta ~1.400 filas por lote en este hardware | importacion005b, navegador005b; §7 |
+| RF-14 | Importación controlada | Lectura de 5.000 filas y aplicación de las primeras 300 con reintento | importacion005b, navegador005b; §7 |
 | RF-15 | Usuarios, roles, trazabilidad, datos sensibles | Verificado; retención/finalidad pendientes de validación jurídica | seguridad, seguridad006 (S01–S12), matriz de rutas |
 | RF-16 | Reportes, filtros, búsquedas, exportaciones | Verificado tras corrección LIKE | seguridad006 S09, documentos004, perfil |
 

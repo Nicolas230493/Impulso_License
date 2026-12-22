@@ -14,6 +14,28 @@ export type Tramo = {
   tipo?: string; cargo?: string; materia?: string; carrera?: string; instrumento?: string|null; ofertaId?: string|null; sedeId?: string; cursoId?: string;
 };
 
+function describirTramo(activos: Set<Fuente>, desde: string, hasta: string, dias: number): Tramo {
+  const p:Fuente|undefined=activos.size===1?activos.values().next().value:undefined;
+  const c=(p?.contexto??{}) as Contexto;
+  const pendiente=!p?(activos.size?'SOLAPAMIENTO':'SIN_COBERTURA'):
+    c.fuente==='legacy'||!c.cargo||!p.revista||!c.tipo|| (c.tipo==='HORAS_CATEDRA'&&!p.horas)?'SIN_ACREDITAR':null;
+  return {desde,hasta,dias,pendiente,
+    periodoId:p?.id??null,revision:p?.revision??null,
+    revista:pendiente?null:p!.revista,horas:pendiente?null:p!.horas,
+    ...(!pendiente && {tipo:c.tipo,cargo:c.cargo,instrumento:p!.dispAlta,materia:c.materia,carrera:c.carrera,sedeId:c.sedeId,cursoId:c.cursoId,ofertaId:p!.ofertaId})};
+}
+
+// Para una única fecha civil no hay fronteras intermedias que ordenar.
+export function tramoDelDia(fecha: Date, fuentes: Fuente[]): Tramo {
+  const activos = new Set<Fuente>();
+  for (const p of fuentes) {
+    if (p.baja && p.baja < p.alta) throw new ConflictException('Período contradictorio');
+    if (p.alta <= fecha && (!p.baja || p.baja >= fecha)) activos.add(p);
+  }
+  const civil = formatoISO(fecha);
+  return describirTramo(activos, civil, civil, 1);
+}
+
 // Barrido de fronteras. El fin exclusivo solo existe durante el cálculo.
 export function segmentar(desde: Date, hasta: Date, fuentes: Fuente[]): Tramo[] {
   const inicio=+desde, fin=+hasta+DIA_MS;
@@ -37,15 +59,8 @@ export function segmentar(desde: Date, hasta: Date, fuentes: Fuente[]): Tramo[] 
     const f=punto(limites[i]);
     f.bajas.forEach(p=>activos.delete(p));
     f.altas.forEach(p=>activos.add(p));
-    const p:Fuente|undefined=activos.size===1?activos.values().next().value:undefined;
-    const c=(p?.contexto??{}) as Contexto;
-    const pendiente=!p?(activos.size?'SOLAPAMIENTO':'SIN_COBERTURA'):
-      c.fuente==='legacy'||!c.cargo||!p.revista||!c.tipo|| (c.tipo==='HORAS_CATEDRA'&&!p.horas)?'SIN_ACREDITAR':null;
     const a=new Date(limites[i]), b=sumarDias(new Date(limites[i+1]),-1);
-    salida.push({desde:formatoISO(a),hasta:formatoISO(b),dias:diasCorridos(a,b),pendiente,
-      periodoId:p?.id??null,revision:p?.revision??null,
-      revista:pendiente?null:p!.revista,horas:pendiente?null:p!.horas,
-      ...(!pendiente && {tipo:c.tipo,cargo:c.cargo,instrumento:p!.dispAlta,materia:c.materia,carrera:c.carrera,sedeId:c.sedeId,cursoId:c.cursoId,ofertaId:p!.ofertaId})});
+    salida.push(describirTramo(activos, formatoISO(a), formatoISO(b), diasCorridos(a,b)));
   }
   return salida;
 }

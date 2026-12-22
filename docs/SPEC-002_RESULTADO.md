@@ -44,11 +44,13 @@ Las rutas parten de `backend/src/modules/`.
 
 ## API
 
+Desde el 22/12/2026, `GET /api/asistencias?fecha=AAAA-MM-DD&pagina=1` devuelve hasta 50 designaciones y agrega `pagina`, `porPagina` y `total`. Sin `pagina` se conserva la respuesta completa de la ruta anterior. La grilla del frontend usa `/api/asistencias/obligaciones`, que pagina por franja y calcula el resumen del período completo.
+
 Prefijo `/api`, guards y permisos existentes. Nuevo permiso `asistencia.rectificar` (migración y `common/permisos.ts`).
 
 | Método y ruta | Permiso | Uso |
 |---|---|---|
-| `GET asistencias/obligaciones?desde&hasta&sedeId&docenteId&designacionId&cargoId&carrera&pagina` | ver o registrar | Obligaciones con clasificación, conflictos y registro (máx. 62 días, 100 por página) |
+| `GET asistencias/obligaciones?desde&hasta&sedeId&docenteId&designacionId&cargoId&carrera&pagina&soloConFranjaORegistro` | ver o registrar | Obligaciones con clasificación, conflictos y registro (máx. 62 días, 100 por página). Con `soloConFranjaORegistro=true`, se filtra antes de paginar. `total` cuenta las filas visibles y `resumen` conserva toda la jornada. Si se omite el filtro o se envía `false`, devuelve todas las jornadas. |
 | `GET asistencias/resumen` · `GET asistencias/conflictos` | ver o registrar | Totales; solo filas con conflicto |
 | `GET asistencias/:id/historial` | ver o registrar | Versiones y casos vinculados |
 | `POST asistencias/lote` | registrar | `{fecha, clave, registros:[{designacionId, obligacionId, version:0, estado, tardanza, retiro, …}]}` |
@@ -58,6 +60,16 @@ Prefijo `/api`, guards y permisos existentes. Nuevo permiso `asistencia.rectific
 | `GET/POST asistencias` (anterior) | igual que antes | Compatibilidad solo si la designación tiene una única franja inequívoca |
 
 ## Frontend
+
+### Actualización del 22/12/2026
+
+La grilla diaria envía `version: 0` en cada alta. La selección se conserva entre páginas y al incluir o excluir jornadas sin horario. Cambiar de fecha o sede inicia una selección nueva. La vista previa reúne hasta 200 filas y permite quitar una antes de confirmar. Ante un corte, reintentar desde la misma ventana reutiliza la clave y los datos del lote. Para vincular un registro anterior se consultan las franjas libres de la persona, designación y fecha, independientemente de la página visible.
+
+La suite `backend/test/navegador002.e2e.mjs` se ejecuta con `NAVEGADOR=1` en el laboratorio DB-008. Usa 201 designaciones sintéticas, de las cuales 100 carecen de horario. Comprueba el filtro, el guardado desde dos páginas, el reintento después de perder la respuesta del servidor y la vinculación de una franja a un registro de la página siguiente.
+
+En la verificación local con Node 22.24.0 pasaron 510 pruebas unitarias, los 6 bloques de integración de `asistencia002.cjs`, 22 comprobaciones HTTP de `asistencia002.e2e.mjs` y 3 de Chrome de `navegador002.e2e.mjs`. También pasaron Prisma validate/generate, la compilación de Nest, TypeScript del frontend y Vite. El [perfil de rendimiento](SPEC-006_RESULTADO.md#7-cal-002--rendimiento-y-resiliencia-h-013-q04q06) midió tanto la planilla por designación como la grilla de la pantalla. Con diez clientes, el p95 de la grilla fue de 1.492 ms y superó los 800 ms propuestos.
+
+### Pantallas
 
 `pages/Asistencia.tsx`, pestañas:
 

@@ -25,12 +25,26 @@ export function claseDe(problema:string) {
 }
 
 export async function registrarCaso(tx:Prisma.TransactionClient,a:Actor,h:Hallazgo) {
-  const huella=createHash('sha256').update(JSON.stringify([a.institucionId,h.fuente,h.clase])).digest('hex');
-  const id=await tx.incidencia.createMany({data:[{...h,institucionId:a.institucionId,huella}],skipDuplicates:true});
-  if (!id.count) return false;
-  const caso=await tx.incidencia.findUniqueOrThrow({where:{institucionId_huella:{institucionId:a.institucionId,huella}}});
-  await tx.cambioIncidencia.create({data:{incidenciaId:caso.id,version:1,actorId:a.usuarioId,datos:{estado:caso.estado,clase:h.clase,fuente:h.fuente}}});
-  return true;
+  return (await registrarCasos(tx, a, [h])) === 1;
+}
+
+export async function registrarCasos(tx: Prisma.TransactionClient, a: Actor, hallazgos: Hallazgo[]) {
+  let creados = 0;
+  for (let i = 0; i < hallazgos.length; i += 500) {
+    const data = hallazgos.slice(i, i + 500).map(h => ({
+      ...h, institucionId: a.institucionId,
+      huella: createHash('sha256').update(JSON.stringify([a.institucionId, h.fuente, h.clase])).digest('hex'),
+    }));
+    const casos = await tx.incidencia.createManyAndReturn({
+      data, skipDuplicates: true, select: { id: true, estado: true, clase: true, fuente: true },
+    });
+    if (!casos.length) continue;
+    await tx.cambioIncidencia.createMany({ data: casos.map(({ id, estado, clase, fuente }) => ({
+      incidenciaId: id, version: 1, actorId: a.usuarioId, datos: { estado, clase, fuente },
+    })) });
+    creados += casos.length;
+  }
+  return creados;
 }
 
 export async function dependencias(tx:Prisma.TransactionClient,a:Actor,periodoId:string) {

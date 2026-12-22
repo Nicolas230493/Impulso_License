@@ -16,6 +16,13 @@ describe('codigoLibre (SPEC-006 H-013)', () => {
     expect(await svc.codigoLibre(t, a, 'espacio', 'PEP-1-Práctica Docente IV')).toBe('PEP-1-PRACTICA-D-301');
     expect(findMany).toHaveBeenCalledTimes(1);
   });
+  it('mantiene el límite de 20 caracteres cuando se agotan los sufijos numéricos', async () => {
+    const base = 'PEP-1-PRACTICA-D';
+    const usados = [base, ...Array.from({ length: 999 }, (_, i) => base + '-' + (i + 1)), base + '-A00'];
+    const codigo = await svc.codigoLibre(tx(usados).tx, a, 'espacio', 'PEP-1-Práctica Docente IV');
+    expect(codigo).toBe(base + '-A01');
+    expect(codigo).toHaveLength(20);
+  });
   it('base libre, huecos y entidad cargo', async () => {
     expect(await svc.codigoLibre(tx([]).tx, a, 'cargo', 'Preceptor')).toBe('PRECEPTOR');
     expect(await svc.codigoLibre(tx(['PRECEPTOR', 'PRECEPTOR-2']).tx, a, 'cargo', 'Preceptor')).toBe('PRECEPTOR-1');

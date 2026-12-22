@@ -1,4 +1,4 @@
-import { claseDe, registrarCaso } from '../../cargos/incidencias';
+import { claseDe, Hallazgo, registrarCaso, registrarCasos } from '../../cargos/incidencias';
 import { fechaCivil, guardarPeriodo, bloquearDocente } from '../../cargos/vigencia';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
@@ -182,18 +182,20 @@ export class ImportacionService {
         orderBy:{createdAt:'desc'},select:{id:true}});
       if(anterior) return anterior;
       const creado=await tx.importacionLote.create({
-      include:{items:true},
+      select:{id:true,items:{select:{id:true,fila:true,dni:true,problemas:true}}},
       data: {
         institucionId: a.institucionId, tipo, archivoNombre: nombre.slice(0, 255), sha256, resumen: resumen as Prisma.InputJsonValue, creadoPorId: a.usuarioId,
         mapeoId: mapeo.id, tamanio: meta.tamanio, periodoFuente: meta.periodoFuente,
-        items: { create: items.map((i) => ({ fila: i.fila, dni: i.dni, estado: i.estado, problemas: i.problemas, datos: i.datos, claveFuente: i.claveFuente })) },
+        items: { createMany: { data: items } },
       },
     });
+      const casos: Hallazgo[] = [];
       for(const [indice,fila] of creado.items.sort((x,y)=>x.fila-y.fila||String(x.dni).localeCompare(String(y.dni))).entries()) {
         for(const clase of new Set(fila.problemas.map(claseDe))) {
-          await registrarCaso(tx,a,{clase,fuente:`${tipo}:${sha256}:${fila.fila}:${indice}`,itemId:fila.id});
+          casos.push({clase,fuente:`${tipo}:v${mapeo.version}:${sha256}:${fila.fila}:${indice}`,itemId:fila.id});
         }
       }
+      await registrarCasos(tx, a, casos);
       return creado;
     },{timeout:30000});
     await this.auditoria.registrar(a, 'ANALIZAR_IMPORTACION', 'importacion', lote.id, null, { tipo, archivo: nombre, resumen, mapeo: mapeo.version });
@@ -355,16 +357,18 @@ export class ImportacionService {
       where: { claveFuente: { in: claves }, estado: 'APLICADO', loteId: { not: lote.id }, lote: { institucionId: a.institucionId } },
       select: { id: true, loteId: true, fila: true, claveFuente: true }, orderBy: { id: 'asc' },
     }) : [];
+    const porFuente = new Map<string, typeof previos[number]>();
+    for (const p of previos) if (p.claveFuente && !porFuente.has(p.claveFuente)) porFuente.set(p.claveFuente, p);
     const omitidos = new Map<string, { itemId: string; loteId: string; fila: number }>();
     for (const i of items) {
-      const p = previos.find((x) => x.claveFuente === i.claveFuente);
+      const p = i.claveFuente && porFuente.get(i.claveFuente);
       if (p) omitidos.set(i.id, { itemId: p.id, loteId: p.loteId, fila: p.fila });
     }
     return { items, omitidos };
   }
 
   /** Ejecuta las filas con los servicios canónicos. Cada fila en su savepoint: un error no contamina a las demás. */
-  private async ejecutar(tx: Tx, a: Actor, lote: LoteConItems, items: ImportacionItem[], omitidos: Map<string, { itemId: string; loteId: string; fila: number }>) {
+  private async ejecutar(tx: Tx, a: Actor, lote: LoteConItems, items: ImportacionItem[], omitidos: Map<string, { itemId: string; loteId: string; fila: number }>, ensayo = false) {
     const resultados: Resultado[] = [];
     for (const [n, item] of items.entries()) {
       const r = new Recibo();
@@ -379,7 +383,8 @@ export class ImportacionService {
             ? await this.aplicarPlanilla(tx, a, item.dni!, item.datos as unknown as ItemAnalizado['datos'], lote.archivoNombre, r)
             : await this.aplicarConstancia(tx, a, item.dni!, item.datos as unknown as DatosConstancia, r);
           for (const c of r.cambios) {
-            if (c.entidad === 'item') continue;
+            // Los IDs y sellos de altas simuladas no forman parte de la huella del plan.
+            if (c.entidad === 'item' || (ensayo && c.operacion === 'CREATE')) continue;
             const fila = await LEER[c.entidad](tx, c.entidadId) as { revision?: number } | null;
             c.huella = huella(fila);
             if (c.entidad === 'periodo') c.revision = fila?.revision;
@@ -389,6 +394,7 @@ export class ImportacionService {
         resultados.push({ item, ok: true, entidadId, recibo: r, ...(omitido ? { omitido } : {}) });
       } catch (e) {
         await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${sp}`);
+        await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
         resultados.push({ item, ok: false, error: mensajeError(e), recibo: new Recibo() });
       }
     }
@@ -452,23 +458,24 @@ export class ImportacionService {
     };
   }
 
-  /** Vista previa: ensayo completo con los servicios canónicos dentro de una transacción que siempre se revierte. */
+  /** Cada confirmación cubre un bloque. La huella también vincula el resto de candidatos y sus versiones. */
   async plan(a: Actor, loteId: string) {
     const lote = await this.obtener(a, loteId);
     const { items, omitidos } = await this.candidatos(this.prisma, a, lote);
+    const bloque = items.slice(0, LIMITE_ATOMICO);
     const ENSAYO = Symbol('ensayo');
     let salida: ReturnType<ImportacionService['resumirPlan']> | undefined;
     const t0 = Date.now();
     try {
       await this.prisma.$transaction(async (tx) => {
-        const res = await this.ejecutar(tx, a, lote, items, omitidos);
+        const res = await this.ejecutar(tx, a, lote, bloque, omitidos, true);
         const cierres = await this.observado(tx, a);
-        salida = this.resumirPlan(lote, items, res, cierres, this.huellaPlan(lote, items, res, cierres));
+        salida = this.resumirPlan(lote, bloque, res, cierres, this.huellaPlan(lote, items, res, cierres));
         throw ENSAYO;
       }, { timeout: 120_000, maxWait: 10_000 });
     } catch (e) { if (e !== ENSAYO) throw e; }
     this.logger.log(JSON.stringify({ evento: 'importacion.plan', lote: lote.id, filas: items.length, errores: salida!.totales.errores, ms: Date.now() - t0 }));
-    return salida!;
+    return { ...salida!, restantes: items.length - bloque.length };
   }
 
   private async respuesta(a: Actor, ap: ImportacionAplicacion) {
@@ -626,6 +633,8 @@ export class ImportacionService {
         const creada = await tx.importacionAplicacion.create({ data: {
           institucionId: a.institucionId, loteId: lote.id, tipo: 'APLICACION', modo: 'PARCIAL', clave: dto.clave, planHuella: dto.planHuella,
           estado: 'APLICANDO', motivo: dto.motivo!.trim(), autorizacion: dto.autorizacion?.trim() || null, actorId: a.usuarioId,
+          // Persistir la selección antes de la primera escritura. Un reintento nunca toma filas del bloque siguiente.
+          resultado: { seleccion: plan.filas.map(f => f.id) },
         } });
         await this.auditoria.registrar(a, 'APLICAR_IMPORTACION_PARCIAL', 'importacion', lote.id, null, { aplicacion: creada.id, motivo: dto.motivo }, tx);
         return creada;
@@ -655,7 +664,11 @@ export class ImportacionService {
     const t0 = Date.now();
     const lote = await this.obtener(a, ap.loteId);
     const { items, omitidos } = await this.candidatos(this.prisma, a, lote);
+    // Las operaciones iniciadas antes de la paginación aprobaban todas las filas del lote.
+    const ids = (ap.resultado as { seleccion?: string[] } | null)?.seleccion;
+    const seleccion = ids && new Set(ids);
     for (const item of items) {
+      if (seleccion && !seleccion.has(item.id)) continue;
       let error: string | null = null;
       try {
         await this.prisma.$transaction(async (tx) => {
@@ -688,10 +701,11 @@ export class ImportacionService {
       const fallidas = recibos.filter((c) => c.operacion === 'CONFLICT');
       const aplicadas = new Set(recibos.filter((c) => c.operacion !== 'CONFLICT' && c.item?.estado === 'APLICADO').map((c) => c.itemId));
       const omitidas = new Set(recibos.filter((c) => c.operacion === 'SKIP' && c.item?.estado === 'DESCARTADO').map((c) => c.itemId));
-      const pendientes = await this.cerrarLote(tx, lote.id, fallidas.length > 0);
+      const faltanBloques = !!seleccion && items.some(i => !seleccion.has(i.id));
+      const pendientes = await this.cerrarLote(tx, lote.id, fallidas.length > 0 || faltanBloques);
       const resultado = { aplicados: aplicadas.size, omitidos: omitidas.size, errores: fallidas.map((c) => ({ fila: c.item?.fila, error: c.mensaje })), pendientes,
         cambios: recibos.length };
-      await tx.importacionAplicacion.update({ where: { id: ap.id }, data: { estado: fallidas.length ? 'PARCIAL' : 'APLICADO', resultado, fin: new Date() } });
+      await tx.importacionAplicacion.update({ where: { id: ap.id }, data: { estado: fallidas.length || faltanBloques ? 'PARCIAL' : 'APLICADO', resultado, fin: new Date() } });
       await this.auditoria.registrar(a, 'APLICAR_IMPORTACION', 'importacion', lote.id, null, { aplicacion: ap.id, modo: 'PARCIAL', aplicados: aplicadas.size, errores: fallidas.length }, tx);
     });
     const final = await this.prisma.importacionAplicacion.findUniqueOrThrow({ where: { id: ap.id } });
@@ -936,8 +950,10 @@ export class ImportacionService {
     const usados = new Set((entidad === 'cargo'
       ? await tx.cargo.findMany({ where, select: { codigo: true } })
       : await tx.espacioCurricular.findMany({ where, select: { codigo: true } })).map((x) => x.codigo));
-    for (let n = 0; n < 1000; n++) {
-      const codigo = n ? `${base}-${n}` : base;
+    // Mantener los códigos existentes. A partir del milésimo sufijo, A00…ZZZ sigue cabiendo en 20 caracteres.
+    for (let n = 0; n < 1000 + 26 * 36 ** 2; n++) {
+      const sufijo = n < 1000 ? String(n) : (10 * 36 ** 2 + n - 1000).toString(36).toUpperCase();
+      const codigo = n ? `${base}-${sufijo}` : base;
       if (!usados.has(codigo)) return codigo;
     }
     throw new Error('No se pudo generar un código único');

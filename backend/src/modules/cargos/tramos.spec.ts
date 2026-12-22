@@ -1,4 +1,4 @@
-import { segmentar, ambiguo, Fuente } from './tramos';
+import { tramoDelDia, segmentar, ambiguo, Fuente } from './tramos';
 const d=(s:string)=>new Date(s+'T00:00:00Z');
 const periodo=(id:string,a:string,b:string|null,horas=12):Fuente=>({
   id,alta:d(a),baja:b?d(b):null,revista:horas===12?'INTERINO':'TITULAR',horas,revision:1,ofertaId:null,
@@ -36,4 +36,14 @@ test('B04 la ventana conserva solo la parte de febrero con cambio de período',(
 test('B06 rechaza fechas invertidas y ventanas excesivas',()=>{
   expect(()=>proyectar('2024-03-20','2024-03-19')).toThrow();
   expect(()=>proyectar('1900-01-01','2024-03-19')).toThrow();
+});
+
+test('La jornada coincide con la segmentación para altas, bajas, huecos y solapamientos', () => {
+  const extra = periodo('c', '2024-03-15', '2024-03-16');
+  for (const fecha of ['2024-02-29', '2024-03-01', '2024-03-15', '2024-03-16', '2024-03-17']) {
+    for (const fuentes of [marzo, [...marzo, extra], [extra]]) {
+      expect(tramoDelDia(d(fecha), fuentes)).toEqual(proyectar(fecha, fecha, fuentes)[0]);
+    }
+  }
+  expect(() => tramoDelDia(d('2024-03-01'), [periodo('z', '2024-03-15', '2024-03-01')])).toThrow();
 });

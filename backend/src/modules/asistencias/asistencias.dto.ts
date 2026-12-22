@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsInt, Min, Max, Matches, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsOptional, IsString, IsUUID, MaxLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsIn, IsInt, Min, Max, Matches, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsOptional, IsString, IsUUID, MaxLength, ValidateNested } from 'class-validator';
 import { AvisoAusencia, EstadoAsistencia } from '@prisma/client';
 
 export class RegistroAsistenciaDto {
@@ -38,6 +38,15 @@ export class ConsultaDto {
   @IsOptional() @IsUUID() cargoId?:string;
   @IsOptional() @IsString() @MaxLength(150) carrera?:string;
   @IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(100000) pagina?:number;
+}
+
+export class ConsultaObligacionesDto extends ConsultaDto {
+  @IsOptional() @IsIn(['true', 'false']) soloConFranjaORegistro?: 'true' | 'false';
+}
+
+export class ConsultaPlanillaDto {
+  @IsOptional() @IsString() fecha?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100000) pagina?: number;
 }
 
 export class NovedadDto {

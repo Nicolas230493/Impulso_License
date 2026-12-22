@@ -31,7 +31,7 @@ export interface FilaPlan {
 }
 export interface Plan {
   huella: string; lote: string; version: number; mapeoId: string | null; legado: boolean; periodoFuente: string | null;
-  requiereAutorizacion: boolean; limiteAtomico: number; filas: FilaPlan[];
+  requiereAutorizacion: boolean; limiteAtomico: number; restantes: number; filas: FilaPlan[];
   totales: { filas: number; crear: number; sinCambios: number; omitidas: number; errores: number; docentesNuevos: number;
     designacionesNuevas: number; periodosNuevos: number; catalogoNuevo: number; pendientes: number };
   alcance: { desde: string | null; hasta: string | null }; mesesCerrados: string[]; resumenesMensuales: string | null;
@@ -79,7 +79,9 @@ export function validarPlan(p: unknown, loteId: string): Plan {
   if (!x || typeof x !== 'object') throw new ErrorContrato('La vista previa llegó vacía');
   if (typeof x.huella !== 'string' || !FORMATO_HUELLA.test(x.huella)) throw new ErrorContrato('La vista previa no devolvió la huella del plan: no se puede aplicar');
   if (x.lote !== loteId) throw new ErrorContrato('La vista previa corresponde a otro lote');
-  if (typeof x.version !== 'number' || !x.totales || !Array.isArray(x.filas)) throw new ErrorContrato('La vista previa está incompleta');
+  if (typeof x.version !== 'number' || !x.totales || !Array.isArray(x.filas) || x.filas.length !== x.totales.filas ||
+      !Number.isInteger(x.restantes) || x.restantes! < 0 || !Number.isInteger(x.limiteAtomico) || x.limiteAtomico! < 1)
+    throw new ErrorContrato('La vista previa está incompleta');
   return x as Plan;
 }
 

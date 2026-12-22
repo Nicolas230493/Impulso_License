@@ -19,10 +19,14 @@ const ABIERTOS = ['ANALIZADO', 'PARCIAL'];
 const hora = (s?: string | null) => (s ? new Date(s).toLocaleString('es-AR') : '—');
 const corta = (h: string) => h.slice(0, 12);
 
-/** Firma de la selección que el plan aprobó: filas candidatas y sus versiones (cambia con cada corrección o descarte). */
-const firmaCandidatos = (items: ItemLote[]) => items.filter((i) => i.estado === 'NUEVO' || i.estado === 'EXISTENTE')
-  .map((i) => `${i.id}:${i.version}`).sort().join('|');
-const firmaPlan = (p: Plan) => p.filas.map((f) => `${f.id}:${f.version}`).sort().join('|');
+/** El servidor elige el primer bloque por fila e ID. Nunca aprobar una selección truncada o de otra versión. */
+function coincideBloque(items: ItemLote[], plan: Plan) {
+  const listas = items.filter(i => i.estado === 'NUEVO' || i.estado === 'EXISTENTE')
+    .sort((a, b) => a.fila - b.fila || a.id.localeCompare(b.id));
+  return plan.filas.length === Math.min(listas.length, plan.limiteAtomico)
+    && plan.filas.length + plan.restantes === listas.length
+    && plan.filas.every((f, i) => f.id === listas[i].id && f.version === listas[i].version);
+}
 
 export function Importacion() {
   const qc = useQueryClient();
@@ -97,6 +101,7 @@ function DetalleLote({ id, onVolver }: { id: string; onVolver: () => void }) {
   const [evidencia, acreditar] = useState('');
   const [form, setForm] = useState({ dni: '', apellido: '', nombre: '' });
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [pagina, setPagina] = useState(1);
   const [errorPlan, setErrorPlan] = useState<string[]>();
   const [validando, setValidando] = useState(false);
   const [confirmar, setConfirmar] = useState(false);
@@ -120,7 +125,13 @@ function DetalleLote({ id, onVolver }: { id: string; onVolver: () => void }) {
 
   const l = q.data;
   // El plan solo es vigente para el mismo lote, la misma versión y la misma selección de filas que aprobó.
-  const vigente = !!(plan && l && plan.lote === l.id && plan.version === l.version && firmaPlan(plan) === firmaCandidatos(l.items));
+  const vigente = useMemo(() => !!(plan && l && plan.lote === l.id && plan.version === l.version && coincideBloque(l.items, plan)), [plan, l]);
+  const porId = useMemo(() => new Map(plan?.filas.map(f => [f.id, f])), [plan]);
+  const filas = useMemo(() => {
+    if (!l) return [];
+    if (!vigente) return l.items;
+    return [...l.items.filter(i => porId.has(i.id)), ...l.items.filter(i => !porId.has(i.id))];
+  }, [l, vigente, porId]);
   const enCurso = fase.f === 'aplicando' || fase.f === 'incierto' || fase.f === 'reintentable';
   // Cambió el lote, la selección o una resolución: el plan y la confirmación se invalidan (nunca se actualiza la huella en silencio).
   useEffect(() => {
@@ -140,6 +151,7 @@ function DetalleLote({ id, onVolver }: { id: string; onVolver: () => void }) {
       const p = await importaciones.plan(loteId, ctrl.signal);
       // Respuesta obsoleta (otra validación posterior u otro lote): se ignora.
       if (n !== solicitud.current || p.lote !== fresco.id) return;
+      setPagina(1);
       setPlan(p);
     } catch (e) {
       if (n !== solicitud.current || ctrl.signal.aborted) return;
@@ -257,20 +269,21 @@ function DetalleLote({ id, onVolver }: { id: string; onVolver: () => void }) {
           )}
           {consulta && <Alerta tipo="info" mensajes={consulta} />}
           <EstadoPlan id="estado-plan" plan={plan} vigente={vigente} errorPlan={errorPlan} validando={validando} abierto={abierto} candidatos={candidatos} />
-          <EstadoOperacion fase={fase} onReintentar={(op) => void enviar(op)} onConsultar={() => consultar.mutate()} consultando={consultar.isPending} />
+          <EstadoOperacion candidatos={candidatos} fase={fase} onReintentar={(op) => void enviar(op)} onConsultar={() => consultar.mutate()} consultando={consultar.isPending} />
         </div>
-        <Tabla<ItemLote> clave={(i) => i.id} filas={l.items}
+        <Tabla<ItemLote> clave={(i) => i.id} filas={filas.slice((pagina - 1) * 100, pagina * 100)}
           columnas={[
             { titulo: 'Fila', celda: (i) => i.fila },
             { titulo: 'DNI', celda: (i) => i.dni ?? '—' },
             { titulo: 'Nombre', celda: (i) => nombre(i) },
             { titulo: 'Estado', celda: (i) => <Insignia color={COLOR_ITEM[i.estado]}>{i.estado.toLowerCase()}</Insignia> },
-            { titulo: 'Plan', celda: (i) => { const f = vigente ? plan?.filas.find((x) => x.id === i.id) : undefined; return f ? <span className={f.accion === 'ERROR' ? 'text-xs text-red-700' : 'text-xs'}>{f.accion.toLowerCase()}{f.error ? `: ${f.error}` : ''}</span> : null; } },
+            { titulo: 'Plan', celda: (i) => { const f = vigente ? porId.get(i.id) : undefined; return f ? <span className={f.accion === 'ERROR' ? 'text-xs text-red-700' : 'text-xs'}>{f.accion.toLowerCase()}{f.error ? `: ${f.error}` : ''}</span> : null; } },
             { titulo: 'Problemas', celda: (i) => <span className="text-xs text-red-700">{i.problemas.join('; ')}</span> },
             { titulo: '', celda: (i) => abierto && !enCurso && (i.estado === 'CONFLICTO' || i.estado === 'NUEVO' || i.estado === 'EXISTENTE') && (
               <Boton variante="secundario" onClick={() => { setAlta(''); acreditar(''); setEditar(i); setForm({ dni: i.dni ?? '', apellido: i.datos.apellido ?? '', nombre: i.datos.nombre ?? '' }); }}>Revisar</Boton>
             ) },
           ]} />
+        {filas.length > 100 && <Paginacion pagina={pagina} porPagina={100} total={filas.length} onCambiar={setPagina} />}
         <Modal abierto={!!editar} titulo={`Revisar fila ${editar?.fila ?? ''}`} onCerrar={() => setEditar(undefined)}>
           <div className="space-y-3">
             <Campo etiqueta="Evidencia de la corrección o del descarte">{(i) => <Input id={i} required maxLength={160} value={evidencia} onChange={(e) => acreditar(e.target.value)} />}</Campo>
@@ -303,6 +316,7 @@ function EstadoPlan({ id, plan, vigente, errorPlan, validando, abierto, candidat
   return (
     <div id={id} className="rounded-lg bg-slate-50 p-3 text-sm ring-1 ring-slate-200" data-plan-lote={plan.lote} data-plan-huella={plan.huella}>
       <p className="font-medium text-slate-800">Plan vigente · huella {corta(plan.huella)} · versión {plan.version}</p>
+      {plan.restantes > 0 && <p>Este bloque incluye las primeras {t.filas} filas listas, destacadas al inicio del listado. Quedarán {plan.restantes} para validar en los siguientes bloques.</p>}
       <ul className="mt-1 grid gap-x-6 text-slate-700 sm:grid-cols-2">
         <li>Filas: {t.filas} (crear {t.crear}, sin cambios {t.sinCambios}, omitidas {t.omitidas})</li>
         <li className={t.errores ? 'text-red-700' : ''}>Con error: {t.errores}</li>
@@ -316,7 +330,7 @@ function EstadoPlan({ id, plan, vigente, errorPlan, validando, abierto, candidat
   );
 }
 
-function EstadoOperacion({ fase, onReintentar, onConsultar, consultando }: { fase: Fase; onReintentar: (op: Intencion) => void; onConsultar: () => void; consultando: boolean }) {
+function EstadoOperacion({ candidatos, fase, onReintentar, onConsultar, consultando }: { candidatos: number; fase: Fase; onReintentar: (op: Intencion) => void; onConsultar: () => void; consultando: boolean }) {
   const [espera, setEspera] = useState(0);
   const reintentarEn = fase.f === 'reintentable' ? fase.error.reintentarEn ?? 0 : 0;
   useEffect(() => {
@@ -352,9 +366,10 @@ function EstadoOperacion({ fase, onReintentar, onConsultar, consultando }: { fas
       const r = fase.recibo, ap = r.aplicacion;
       const parcial = ap.estado === 'PARCIAL';
       return (
-        <Alerta tipo={parcial ? 'error' : 'exito'}>
+        <Alerta tipo={parcial ? (r.errores.length ? 'error' : 'info') : 'exito'}>
           <div data-estado={parcial ? 'parcial' : 'aplicado'} data-aplicacion={ap.id}>
             <p className="font-medium">{parcial ? 'Aplicación PARCIAL confirmada por el servidor' : 'Aplicación confirmada por el servidor'}</p>
+            {candidatos > 0 && <p>Use «Validar plan» para revisar el siguiente bloque antes de confirmarlo.</p>}
             <p>Recibo {ap.id.slice(0, 8)} · modo {ap.modo.toLowerCase()} · {r.aplicados} fila(s) aplicadas · {r.pendientes} pendiente(s){ap.resultado?.omitidos ? ` · ${ap.resultado.omitidos} omitida(s)` : ''}</p>
             {r.errores.length > 0 && <ul className="mt-1 list-disc pl-5">{r.errores.map((x, i) => <li key={i}>Fila {x.fila ?? '?'}: {x.error}</li>)}</ul>}
           </div>
@@ -365,7 +380,7 @@ function EstadoOperacion({ fase, onReintentar, onConsultar, consultando }: { fas
 }
 
 function ConfirmarAplicacion({ plan, onCerrar, onConfirmar }: { plan: Plan; onCerrar: () => void; onConfirmar: (modo: ModoAplicacion, motivo: string, autorizacion: string) => void }) {
-  const [modo, setModo] = useState<ModoAplicacion>(plan.totales.filas > plan.limiteAtomico ? 'PARCIAL' : 'ATOMICO');
+  const [modo, setModo] = useState<ModoAplicacion>(plan.restantes > 0 ? 'PARCIAL' : 'ATOMICO');
   const [motivo, setMotivo] = useState('');
   const [autorizacion, setAutorizacion] = useState('');
   const t = plan.totales;
@@ -377,9 +392,10 @@ function ConfirmarAplicacion({ plan, onCerrar, onConfirmar }: { plan: Plan; onCe
         <p>Se aplicará el plan validado (huella {corta(plan.huella)}): {t.crear} fila(s) con altas, {t.docentesNuevos} agente(s) nuevo(s), {t.designacionesNuevas} designación(es) y {t.periodosNuevos} período(s). {t.omitidas} fila(s) ya aplicadas en otro lote se omiten.</p>
         {t.errores > 0 && <Alerta mensajes={[`${t.errores} fila(s) con error. En modo atómico no se aplicará nada y esas filas pasarán a conciliación; en modo parcial se aplican las demás con recibo por fila.`]} />}
         {plan.mesesCerrados.length > 0 && <Alerta mensajes={[`Afecta meses cerrados (${plan.mesesCerrados.join(', ')}): el guard de cierre rechazará esas filas.`]} />}
+        {plan.restantes > 0 && <Alerta tipo="info">Se procesarán solo las {t.filas} filas de este bloque. Las {plan.restantes} restantes requieren otra validación y confirmación.</Alerta>}
         <Campo etiqueta="Modo">{(i) => (
           <Select id={i} value={modo} onChange={(e) => setModo(e.target.value as ModoAplicacion)}>
-            <option value="ATOMICO" disabled={t.filas > plan.limiteAtomico}>Atómico: todo o nada</option>
+            <option value="ATOMICO" disabled={plan.restantes > 0}>Atómico: todo o nada</option>
             <option value="PARCIAL">Parcial autorizado: fila por fila, con recibo</option>
           </Select>)}</Campo>
         {modo === 'PARCIAL' && <Campo etiqueta="Motivo de la autorización del modo parcial" error={faltaMotivo ? 'Obligatorio (mínimo 5 caracteres)' : undefined}>{(i) => <Textarea id={i} maxLength={500} value={motivo} onChange={(e) => setMotivo(e.target.value)} />}</Campo>}

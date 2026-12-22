@@ -50,7 +50,7 @@ describe('SPEC-005 · lector de planilla mensual', () => {
     expect(a1.avisos.some((x) => /Hoja oculta "Oculta" omitida/.test(x))).toBe(true);
     const k = (f: typeof a1.filas) => claveFuente('PLANILLA_MENSUAL', f.map(contenidoFila));
     expect(k(a1.filas)).toBe(k(b.filas));
-    expect(MAPEO_PLANILLA.version).toBe(1);
+    expect(MAPEO_PLANILLA.version).toBe(2);
   });
 
   it('I03 · disposición convertida en fecha o número por Excel: incidencia, sin deducir número ni fecha de alta', async () => {
@@ -110,6 +110,12 @@ describe('SPEC-005 · lector de planilla mensual', () => {
     expect(r.filas[1].problemas?.join()).toMatch(/columna dni está en una celda combinada/);
   });
 
+  it('I17 · las 50 filas de margen no permiten cargar una fila de datos adicional', async () => {
+    const filas = Array.from({ length: 5001 }, (_, i) => ['ENSAYO, Ana', String(94000000 + i)]);
+    const excesiva = await libro([{ nombre: 'MARZO', filas: [ENC, ...filas] }]);
+    await expect(leerPlanillaMensual(excesiva)).rejects.toThrow(/excede las 5000 filas de datos/);
+  }, 30_000);
+
   it('I17 · contenido activo, vínculos externos, rutas inseguras y libros fuera de límites: rechazo', async () => {
     const base = await libro([{ nombre: 'MARZO', filas: [ENC] }]);
     expect(() => inspeccionarOoxml(base, 'xlsx')).not.toThrow();
@@ -128,7 +134,7 @@ describe('SPEC-005 · lector de planilla mensual', () => {
     await expect(leerPlanillaMensual(docx)).rejects.toThrow(/No es un libro de Excel/);
     const hojas = await libro(Array.from({ length: 21 }, (_, i) => ({ nombre: `H${i}`, filas: [['x']] })));
     await expect(leerPlanillaMensual(hojas)).rejects.toThrow(PlanillaInvalidaError);
-    const grande = await libro([{ nombre: 'MARZO', filas: [ENC], preparar: (ws) => { ws.getCell('A5001').value = 'x'; } }]);
+    const grande = await libro([{ nombre: 'MARZO', filas: [ENC], preparar: (ws) => { ws.getCell('A5051').value = 'x'; } }]);
     await expect(leerPlanillaMensual(grande)).rejects.toThrow(/excede el tamaño admitido/);
   });
 

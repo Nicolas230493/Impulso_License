@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto';
+import { setImmediate as ceder } from 'node:timers/promises';
 import { Asistencia, Horario, Prisma } from '@prisma/client';
 import { formatoISO, sumarDias } from '../../common/fechas';
-import { segmentar, Tramo } from '../cargos/tramos';
-import { vigentesEnIntervalo } from '../cargos/vigencia';
+import { segmentar, Tramo, tramoDelDia } from '../cargos/tramos';
+import { cruza, vigentesEnIntervalo } from '../cargos/vigencia';
+import { AgendaDiaria } from './agenda-diaria';
 import { dia, eventos } from './calendario';
 import { duracion, edicion, franjas, minuto } from './horario';
 
@@ -22,31 +24,84 @@ export function clasificar(r:Asistencia|null, licencia:boolean, aplica:boolean, 
   return r?.estado??'PENDIENTE_DE_REGISTRO';
 }
 
+async function cargarGrupos(tx: Tx, institucionId: string, desde: Date, hasta: Date, q: Filtro, grilla?: AgendaDiaria) {
+  const ventana = { gte: desde, lte: hasta };
+  const asistencias = { institucionId, fecha: ventana, docente: { institucionId } };
+  const reemplazos = {
+    institucionId, estado: { in: ['ACTIVO', 'FINALIZADO'] }, fechaDesde: { lte: hasta }, fechaHasta: { gte: desde },
+  } satisfies Prisma.ReemplazoWhereInput;
+  const solicitudes = { solicitud: {
+    institucionId, estado: { in: ['AUTORIZADA', 'FINALIZADA', 'INTERRUMPIDA', 'CANCELADA_CESE'] },
+    fechaDesde: { lte: sumarDias(hasta, 1) }, fechaHasta: { gte: desde },
+  } } satisfies Prisma.SolicitudDesignacionWhereInput;
+  const hechos = {
+    asistencias: { where: asistencias, include: { docente: persona }, orderBy: { id: 'asc' } },
+    reemplazos: { where: reemplazos, orderBy: { id: 'asc' }, include: {
+      suplentes: { where: { suplente: { institucionId } }, orderBy: { id: 'asc' }, include: { suplente: persona, coberturas: true } },
+    } },
+    solicitudes: { where: solicitudes, select: { solicitud: { select: {
+      id: true, numero: true, docenteId: true, fechaDesde: true, fechaHasta: true, estado: true, diasComputados: true,
+      reincorporacion: { select: { fechaEfectiva: true } }, coberturaAprobada: { select: { datos: true } },
+    } } } },
+  } satisfies Prisma.DesignacionSelect;
+  const ambito = { docente: { institucionId }, sedeId: q.sedeId };
+  if (grilla && +desde === +hasta && !q.docenteId && !q.designacionId && !q.cargoId && !q.ids) {
+    const agendas = await grilla.leer(tx, institucionId, desde, q.sedeId);
+    const novedades = await tx.designacion.findMany({
+      where: { ...ambito, OR: [
+        { asistencias: { some: asistencias } }, { reemplazos: { some: reemplazos } }, { solicitudes: { some: solicitudes } },
+      ] },
+      select: { id: true, ...hechos },
+    });
+    const porId = new Map(novedades.map(n => [n.id, n]));
+    // Una rectificación de vigencia puede dejar un hecho sin período en todo el año.
+    // En ese caso usar la consulta general para conservar también la fila histórica y su orden.
+    const ids = new Set(agendas.map(g => g.id));
+    if (!novedades.some(n => n.asistencias.length && !ids.has(n.id))) {
+      return agendas.filter(g => porId.get(g.id)?.asistencias.length || g.periodos.some(p => cruza(p, desde, hasta)))
+        .map(g => ({ ...g, ...(porId.get(g.id) ?? { asistencias: [], reemplazos: [], solicitudes: [] }) }));
+    }
+  }
+  return tx.designacion.findMany({
+    where: {
+      ...ambito, cargoId: q.cargoId, id: q.ids ? { in: q.ids } : q.designacionId,
+      OR: [{ periodos: { some: vigentesEnIntervalo(desde, hasta) } }, { asistencias: { some: { institucionId, fecha: ventana } } }],
+      ...(q.docenteId && { AND: [{ OR: [{ docenteId: q.docenteId }, { reemplazos: { some: {
+        institucionId, suplentes: { some: { suplenteId: q.docenteId } },
+      } } }] }] }),
+    },
+    select: {
+      id: true, docenteId: true, sedeId: true, docente: persona, sede: { select: { nombre: true, institucionId: true } },
+      periodos: true, ediciones: true, horarios: +desde === +hasta ? { where: { diaSemana: desde.getUTCDay() || 7 } } : true,
+      ...hechos,
+    },
+    orderBy: [{ docente: { apellido: 'asc' } }, { id: 'asc' }],
+  });
+}
+
 // Se reconstruye una vez por ventana. Una fila anterior sin correspondencia queda fuera del denominador.
-export async function proyectarObligaciones(tx:Tx,institucionId:string,desde:Date,hasta:Date,q:Filtro={}) {
-  const ventana={gte:desde,lte:hasta};
+export async function proyectarObligaciones(tx:Tx,institucionId:string,desde:Date,hasta:Date,q:Filtro={},grilla?:AgendaDiaria) {
   const [cal,grupos]=await Promise.all([
     eventos(tx,institucionId,desde,sumarDias(hasta,1)),
-    tx.designacion.findMany({where:{docente:{institucionId},sedeId:q.sedeId,cargoId:q.cargoId,
-      id:q.ids?{in:q.ids}:q.designacionId,
-      OR:[{periodos:{some:vigentesEnIntervalo(desde,hasta)}},{asistencias:{some:{institucionId,fecha:ventana}}}],
-      ...(q.docenteId&&{AND:[{OR:[{docenteId:q.docenteId},{reemplazos:{some:{institucionId,suplentes:{some:{suplenteId:q.docenteId}}}}}]}]})},
-      include:{docente:persona,sede:{select:{nombre:true,institucionId:true}},periodos:true,ediciones:true,horarios:true,
-        asistencias:{where:{institucionId,fecha:ventana,docente:{institucionId}},include:{docente:persona}},
-        reemplazos:{where:{institucionId,estado:{in:['ACTIVO','FINALIZADO']},fechaDesde:{lte:hasta},fechaHasta:{gte:desde}},
-          include:{suplentes:{where:{suplente:{institucionId}},include:{suplente:persona,coberturas:true}}}},
-        solicitudes:{where:{solicitud:{institucionId,estado:{in:['AUTORIZADA','FINALIZADA','INTERRUMPIDA','CANCELADA_CESE']},
-          fechaDesde:{lte:sumarDias(hasta,1)},fechaHasta:{gte:desde}}},select:{solicitud:{select:{
-          id:true,numero:true,docenteId:true,fechaDesde:true,fechaHasta:true,estado:true,diasComputados:true,
-          reincorporacion:{select:{fechaEfectiva:true}},coberturaAprobada:{select:{datos:true}}
-        }}}}},orderBy:[{docente:{apellido:'asc'}},{id:'asc'}]})
+    cargarGrupos(tx, institucionId, desde, hasta, q, grilla),
   ]);
+  // Una misma sede comparte calendario durante esta consulta, incluso en los turnos nocturnos.
+  const dias = new Map<string, ReturnType<typeof dia>>();
+  function calendario(fecha: Date, sedeId: string | null) {
+    const clave = +fecha + '/' + (sedeId ?? '');
+    let info = dias.get(clave);
+    if (!info) {
+      info = dia(cal, fecha, sedeId);
+      dias.set(clave, info);
+    }
+    return info;
+  }
   function fila(g:typeof grupos[number],fecha:Date,t:Tramo,docente:Persona,h:Horario|null,r:Asistencia|null,
     suplencia:string|null,observacion?:string){
     const civil=formatoISO(fecha);
     const conflictos:string[]=[];
     const e=edicion(g,fecha);
-    const info=dia(cal,fecha,g.sedeId);
+    const info=calendario(fecha,g.sedeId);
     const titular=docente.id===g.docenteId;
     const licenciasEn=(f:Date)=>g.solicitudes.map(x=>x.solicitud).filter(s=>titular&&s.docenteId===docente.id&&
       s.fechaDesde<=f && s.fechaHasta>=f && (!s.reincorporacion||s.reincorporacion.fechaEfectiva>f) &&
@@ -68,7 +123,7 @@ export async function proyectarObligaciones(tx:Tx,institucionId:string,desde:Dat
     let parcial=false;
     if(cruza){
       const manana=sumarDias(fecha,1);
-      const sig=dia(cal,manana,g.sedeId);
+      const sig=calendario(manana,g.sedeId);
       const otro=segmentar(manana,manana,g.periodos)[0];
       parcial=otro.periodoId!==t.periodoId||!!otro.pendiente||sig.conflicto||
         (h.actividad==='LECTIVA'?sig.lectivo:sig.administrativo)!==aplica || licenciasEn(manana)[0]?.id!==lic?.id;
@@ -90,8 +145,9 @@ export async function proyectarObligaciones(tx:Tx,institucionId:string,desde:Dat
       registrable:!!h&&!t.pendiente&&!info.conflicto&&!parcial,registro:r,licencia:lic?{id:lic.id,numero:lic.numero}:null};
   }
   const filas:ReturnType<typeof fila>[]=[];
-  for(const g of grupos){
-    const tramos=segmentar(desde,hasta,g.periodos);
+  for(const [indice, g] of grupos.entries()){
+    if (indice && indice % 64 === 0) await ceder();
+    const tramos = grilla && +desde === +hasta ? [tramoDelDia(desde, g.periodos)] : segmentar(desde, hasta, g.periodos);
     const registros=new Map(g.asistencias.map(r=>[[+r.fecha,r.horarioId,r.docenteId].join('/'),r]));
     for(let f=desde;f<=hasta;f=sumarDias(f,1)){
       const civil=formatoISO(f);

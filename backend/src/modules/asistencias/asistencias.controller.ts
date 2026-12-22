@@ -1,7 +1,7 @@
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { EventoDto, calendario, guardarEvento } from './calendario';
-import { ConsultaDto, LoteDto, RectificarDto } from './asistencias.dto';
+import { ConsultaDto, ConsultaObligacionesDto, ConsultaPlanillaDto, LoteDto, RectificarDto } from './asistencias.dto';
 import { Param, ParseUUIDPipe, Patch, Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { AsistenciasService } from './asistencias.service';
 import { NovedadDto, PlanillaAsistenciaDto } from './asistencias.dto';
@@ -14,7 +14,7 @@ export class AsistenciasController {
   constructor(private svc: AsistenciasService, private db:PrismaService,private auditoria:AuditoriaService) {}
 
   @Get('asistencias/obligaciones') @RequierePermisos(P.ASISTENCIA_VER,P.ASISTENCIA_REGISTRAR)
-  obligaciones(@ActorActual() a:Actor,@Query() q:ConsultaDto){return this.svc.consultar(a,q)}
+  obligaciones(@ActorActual() a:Actor,@Query() q:ConsultaObligacionesDto){return this.svc.consultar(a,q)}
   @Get('asistencias/resumen') @RequierePermisos(P.ASISTENCIA_VER,P.ASISTENCIA_REGISTRAR)
   resumen(@ActorActual() a:Actor,@Query() q:ConsultaDto){return this.svc.consultar(a,q,'resumen')}
   @Get('asistencias/conflictos') @RequierePermisos(P.ASISTENCIA_VER,P.ASISTENCIA_REGISTRAR)
@@ -40,7 +40,7 @@ export class AsistenciasController {
   }
 
   @Get('asistencias') @RequierePermisos(P.ASISTENCIA_VER, P.ASISTENCIA_REGISTRAR)
-  planilla(@ActorActual() a: Actor, @Query('fecha') fecha?: string) { return this.svc.planilla(a, fecha); }
+  planilla(@ActorActual() a: Actor, @Query() q: ConsultaPlanillaDto) { return this.svc.planilla(a, q.fecha, q.pagina); }
   @Post('asistencias') @RequierePermisos(P.ASISTENCIA_REGISTRAR)
   registrar(@ActorActual() a: Actor, @Body() dto: PlanillaAsistenciaDto) { return this.svc.registrar(a, dto); }
 

@@ -5,7 +5,7 @@ import { sumarDias } from '../../common/fechas';
 import { registrarCaso } from '../cargos/incidencias';
 import { HorarioDto } from '../cargos/cargos.dto';
 
-export type Agenda = { horarios: Horario[]; ediciones: EdicionHorario[] };
+export type Agenda = { horarios: Horario[]; ediciones: Pick<EdicionHorario, 'id' | 'revision' | 'desde' | 'excepcion'>[] };
 export const semana = (f:Date) => f.getUTCDay() || 7;
 export const minuto = (hora:string) => Number(hora.slice(0,2))*60 + Number(hora.slice(3));
 export const duracion = (h:Pick<HorarioDto,'horaDesde'|'horaHasta'>) => (1440 + minuto(h.horaHasta)-minuto(h.horaDesde)) % 1440;

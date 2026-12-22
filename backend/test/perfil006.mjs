@@ -1,5 +1,8 @@
 // SPEC-006 · CAL-002 (H-013): perfil sintético de rendimiento. Solo laboratorio efímero (DB-008); datos rotulados PERFIL.
 // Uso, sobre una base recién migrada y sembrada:  lab backend N node test/perfil006.mjs [chico|inicial|x5] [concurrencia=10]
+// --solo-generar prepara la base. --reutilizar mide sobre una base ya preparada. --foco limita la carga a asistencia e importación.
+// --lecturas compara ambas proyecciones y mide solo asistencia, sin volver a importar.
+// El perfil chico también comprueba la confirmación del bloque final de la importación.
 // Mide con la API real y el throttler real (cada cliente virtual con su propia IP detrás de un proxy de confianza local).
 // No es un SLA: es una línea de base reproducible para comparar contra los objetivos propuestos en la SPEC.
 import assert from 'node:assert/strict';
@@ -10,7 +13,6 @@ import { cpus, totalmem } from 'node:os';
 import { setTimeout as esperar } from 'node:timers/promises';
 import { PrismaClient } from '@prisma/client';
 import verificar from './destino.cjs';
-import { loginCompleto } from './primer-ingreso.mjs';
 import { fila, planilla } from './fixtures005b.mjs';
 
 const ESCALAS = {
@@ -29,7 +31,7 @@ const pct = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s.lengt
 const ms = (x) => Math.round(x);
 const informe = { escala, parametros: P, concurrencia: CONC, entorno: {}, generacion: {}, escenarios: [], explain: {} };
 
-try {
+async function ejecutarPerfil() {
   // ── 1. Datos sintéticos ──
   const [{ institucion_id: inst, id: adminId }] = await db.$queryRaw`SELECT institucion_id, id FROM usuarios WHERE email = 'admin@demo.edu.ar'`;
   // Cargo de horas cátedra sin curso/sede/espacio: el período queda válido para los triggers de integridad (no se relajan).
@@ -37,57 +39,61 @@ try {
     WHERE c.institucion_id = ${inst} AND c.tipo = 'HORAS_CATEDRA' ORDER BY c.nombre LIMIT 1`;
   assert.ok(plantilla, 'cargo de horas cátedra en el seed');
   const [tipo] = await db.$queryRaw`SELECT id FROM tipos_licencias WHERE codigo = 'RAZ-PART' LIMIT 1`;
-  let t0 = performance.now();
-  await db.$executeRaw`INSERT INTO docentes (id, institucion_id, legajo, dni, apellido, nombre, fecha_ingreso, updated_at)
-    SELECT gen_random_uuid()::text, ${inst}, 'PERFIL-' || g, (80000000 + g)::text, 'PERFIL' || lpad(g::text, 5, '0'), 'Agente Sintético', date '2010-03-01', now()
-    FROM generate_series(1, ${P.docentes}::int) g`;
-  // Designación y período inicial en la misma transacción (constraint trigger diferido periodo_inicial).
-  await db.$transaction([
-    db.$executeRaw`INSERT INTO designaciones (id, docente_id, cargo_id, situacion_revista, horas_catedra, fecha_desde, activa)
-      SELECT gen_random_uuid()::text, d.id, ${plantilla.cargo_id}, ${plantilla.revista}::"SituacionRevista", 4, date '2025-03-01', true
-      FROM (SELECT id, row_number() OVER (ORDER BY legajo) AS r FROM docentes WHERE legajo LIKE 'PERFIL-%') d
-      CROSS JOIN generate_series(1, 10) k
-      WHERE k <= ${Math.floor(P.designaciones / P.docentes)}::int + CASE WHEN d.r <= ${P.designaciones % P.docentes}::int THEN 1 ELSE 0 END`,
-    db.$executeRaw`INSERT INTO periodos_designacion (id, designacion_id, alta, revista, horas, origen)
-      SELECT gen_random_uuid()::text, d.id, date '2025-03-01', ${plantilla.revista}::"SituacionRevista", 4, 'perfil006 sintético'
-      FROM designaciones d JOIN docentes o ON o.id = d.docente_id WHERE o.legajo LIKE 'PERFIL-%'`,
-  ]);
-  const porDesig = Math.ceil(P.asistencias / P.designaciones);
-  // Obligaciones completas, como las exige validar_hecho: edición de horario + franjas (misma transacción, validar_horario)
-  // y asistencias ligadas a franja del día, período vigente y fuente con la revisión del período. Nada se desactiva.
-  await db.$transaction([
-    db.$executeRaw`INSERT INTO "EdicionHorario" (id, "designacionId", revision, desde, excepcion, "actorId", motivo)
-      SELECT gen_random_uuid()::text, d.id, 1, date '2025-03-01', false, ${adminId}, 'Perfil sintético SPEC-006'
-      FROM designaciones d JOIN docentes o ON o.id = d.docente_id WHERE o.legajo LIKE 'PERFIL-%'`,
-    db.$executeRaw`INSERT INTO horarios (id, designacion_id, "edicionId", dia_semana, hora_desde, hora_hasta)
-      SELECT gen_random_uuid()::text, e."designacionId", e.id, dia, '08:00', '08:40'
-      FROM "EdicionHorario" e JOIN designaciones d ON d.id = e."designacionId" JOIN docentes o ON o.id = d.docente_id
-      CROSS JOIN generate_series(1, 5) dia WHERE o.legajo LIKE 'PERFIL-%'`,
-  ]);
-  await db.$executeRaw`INSERT INTO asistencias (id, institucion_id, docente_id, designacion_id, fecha, estado, justificada, registrada_por_id, updated_at,
-      "horarioId", "periodoId", fuente)
-    SELECT gen_random_uuid()::text, ${inst}, x.docente_id, x.id, x.dia,
-      (CASE WHEN random() < 0.05 THEN 'AUSENTE' ELSE 'PRESENTE' END)::"EstadoAsistencia", false, ${adminId}, now(),
-      h.id, p.id, jsonb_build_object('revision', p.revision::text, 'origen', 'perfil006')
-    FROM (SELECT d.id, d.docente_id, f::date AS dia, row_number() OVER (PARTITION BY d.id ORDER BY f) AS n
-          FROM designaciones d JOIN docentes o ON o.id = d.docente_id AND o.legajo LIKE 'PERFIL-%'
-          CROSS JOIN generate_series(date '2025-03-03', date '2026-11-30', interval '1 day') f
-          WHERE extract(isodow FROM f) < 6) x
-    JOIN horarios h ON h.designacion_id = x.id AND h.dia_semana = extract(isodow FROM x.dia)
-    JOIN periodos_designacion p ON p.designacion_id = x.id
-    WHERE x.n <= ${porDesig}::int`;
-  await db.$executeRaw`INSERT INTO solicitudes_licencias (id, institucion_id, numero, docente_id, tipo_licencia_id, fecha_desde, fecha_hasta, dias_computados,
-      estado, solicitante_id, updated_at)
-    SELECT gen_random_uuid()::text, ${inst}, 'PERFIL-' || lpad(g::text, 6, '0'), d.id, ${tipo.id}, f, f + 1, 2,
-      (ARRAY['AUTORIZADA','FINALIZADA','PENDIENTE','RECHAZADA','ANULADA'])[1 + g % 5]::"EstadoSolicitud", ${adminId}, now()
-    FROM generate_series(1, ${P.licencias}::int) g
-    CROSS JOIN LATERAL (SELECT id FROM docentes WHERE legajo = 'PERFIL-' || (1 + g % ${P.docentes}::int)) d
-    CROSS JOIN LATERAL (SELECT date '2025-03-03' + (g * 7919 % 630) AS f) fe`;
-  await db.$executeRaw`INSERT INTO solicitudes_designaciones (solicitud_id, designacion_id)
-    SELECT s.id, (SELECT id FROM designaciones WHERE docente_id = s.docente_id LIMIT 1) FROM solicitudes_licencias s WHERE s.numero LIKE 'PERFIL-%'`;
-  await db.$executeRawUnsafe('ANALYZE');
+  const t0 = performance.now();
+  // Separar la generación y las mediciones permite repetir la lectura sobre el mismo conjunto sintético.
+  async function generar() {
+    await db.$executeRaw`INSERT INTO docentes (id, institucion_id, legajo, dni, apellido, nombre, fecha_ingreso, updated_at)
+      SELECT gen_random_uuid()::text, ${inst}, 'PERFIL-' || g, (80000000 + g)::text, 'PERFIL' || lpad(g::text, 5, '0'), 'Agente Sintético', date '2010-03-01', now()
+      FROM generate_series(1, ${P.docentes}::int) g`;
+    // Designación y período inicial en la misma transacción (constraint trigger diferido periodo_inicial).
+    await db.$transaction([
+      db.$executeRaw`INSERT INTO designaciones (id, docente_id, cargo_id, situacion_revista, horas_catedra, fecha_desde, activa)
+        SELECT gen_random_uuid()::text, d.id, ${plantilla.cargo_id}, ${plantilla.revista}::"SituacionRevista", 4, date '2025-03-01', true
+        FROM (SELECT id, row_number() OVER (ORDER BY legajo) AS r FROM docentes WHERE legajo LIKE 'PERFIL-%') d
+        CROSS JOIN generate_series(1, 10) k
+        WHERE k <= ${Math.floor(P.designaciones / P.docentes)}::int + CASE WHEN d.r <= ${P.designaciones % P.docentes}::int THEN 1 ELSE 0 END`,
+      db.$executeRaw`INSERT INTO periodos_designacion (id, designacion_id, alta, revista, horas, origen)
+        SELECT gen_random_uuid()::text, d.id, date '2025-03-01', ${plantilla.revista}::"SituacionRevista", 4, 'perfil006 sintético'
+        FROM designaciones d JOIN docentes o ON o.id = d.docente_id WHERE o.legajo LIKE 'PERFIL-%'`,
+    ]);
+    const porDesig = Math.ceil(P.asistencias / P.designaciones);
+    // Obligaciones completas, como las exige validar_hecho: edición de horario + franjas (misma transacción, validar_horario)
+    // y asistencias ligadas a franja del día, período vigente y fuente con la revisión del período. Nada se desactiva.
+    await db.$transaction([
+      db.$executeRaw`INSERT INTO "EdicionHorario" (id, "designacionId", revision, desde, excepcion, "actorId", motivo)
+        SELECT gen_random_uuid()::text, d.id, 1, date '2025-03-01', false, ${adminId}, 'Perfil sintético SPEC-006'
+        FROM designaciones d JOIN docentes o ON o.id = d.docente_id WHERE o.legajo LIKE 'PERFIL-%'`,
+      db.$executeRaw`INSERT INTO horarios (id, designacion_id, "edicionId", dia_semana, hora_desde, hora_hasta)
+        SELECT gen_random_uuid()::text, e."designacionId", e.id, dia, '08:00', '08:40'
+        FROM "EdicionHorario" e JOIN designaciones d ON d.id = e."designacionId" JOIN docentes o ON o.id = d.docente_id
+        CROSS JOIN generate_series(1, 5) dia WHERE o.legajo LIKE 'PERFIL-%'`,
+    ]);
+    await db.$executeRaw`INSERT INTO asistencias (id, institucion_id, docente_id, designacion_id, fecha, estado, justificada, registrada_por_id, updated_at,
+        "horarioId", "periodoId", fuente)
+      SELECT gen_random_uuid()::text, ${inst}, x.docente_id, x.id, x.dia,
+        (CASE WHEN random() < 0.05 THEN 'AUSENTE' ELSE 'PRESENTE' END)::"EstadoAsistencia", false, ${adminId}, now(),
+        h.id, p.id, jsonb_build_object('revision', p.revision::text, 'origen', 'perfil006')
+      FROM (SELECT d.id, d.docente_id, f::date AS dia, row_number() OVER (PARTITION BY d.id ORDER BY f) AS n
+            FROM designaciones d JOIN docentes o ON o.id = d.docente_id AND o.legajo LIKE 'PERFIL-%'
+            CROSS JOIN generate_series(date '2025-03-03', date '2026-11-30', interval '1 day') f
+            WHERE extract(isodow FROM f) < 6) x
+      JOIN horarios h ON h.designacion_id = x.id AND h.dia_semana = extract(isodow FROM x.dia)
+      JOIN periodos_designacion p ON p.designacion_id = x.id
+      WHERE x.n <= ${porDesig}::int`;
+    await db.$executeRaw`INSERT INTO solicitudes_licencias (id, institucion_id, numero, docente_id, tipo_licencia_id, fecha_desde, fecha_hasta, dias_computados,
+        estado, solicitante_id, updated_at)
+      SELECT gen_random_uuid()::text, ${inst}, 'PERFIL-' || lpad(g::text, 6, '0'), d.id, ${tipo.id}, f, f + 1, 2,
+        (ARRAY['AUTORIZADA','FINALIZADA','PENDIENTE','RECHAZADA','ANULADA'])[1 + g % 5]::"EstadoSolicitud", ${adminId}, now()
+      FROM generate_series(1, ${P.licencias}::int) g
+      CROSS JOIN LATERAL (SELECT id FROM docentes WHERE legajo = 'PERFIL-' || (1 + g % ${P.docentes}::int)) d
+      CROSS JOIN LATERAL (SELECT date '2025-03-03' + (g * 7919 % 630) AS f) fe`;
+    await db.$executeRaw`INSERT INTO solicitudes_designaciones (solicitud_id, designacion_id)
+      SELECT s.id, (SELECT id FROM designaciones WHERE docente_id = s.docente_id LIMIT 1) FROM solicitudes_licencias s WHERE s.numero LIKE 'PERFIL-%'`;
+    await db.$executeRawUnsafe('ANALYZE');
+  }
+  if (!process.argv.includes('--reutilizar')) await generar();
   informe.generacion = {
-    segundos: +((performance.now() - t0) / 1000).toFixed(1),
+    segundos: process.argv.includes('--reutilizar') ? null : +((performance.now() - t0) / 1000).toFixed(1),
     docentes: await db.docente.count({ where: { legajo: { startsWith: 'PERFIL-' } } }),
     designaciones: await db.designacion.count({ where: { docente: { legajo: { startsWith: 'PERFIL-' } } } }),
     asistencias: await db.asistencia.count({ where: { docente: { legajo: { startsWith: 'PERFIL-' } } } }),
@@ -99,6 +105,25 @@ try {
   assert.ok(informe.generacion.asistencias >= P.asistencias * 0.98, JSON.stringify(informe.generacion));
   assert.equal(informe.generacion.licencias, P.licencias);
   console.log('✔ perfil generado', JSON.stringify(informe.generacion));
+
+  if (process.argv.includes('--solo-generar')) return;
+  const lecturas = process.argv.includes('--lecturas');
+  if (lecturas) {
+    const { proyectarObligaciones } = await import('../dist/modules/asistencias/obligaciones.js');
+    const { AgendaDiaria } = await import('../dist/modules/asistencias/agenda-diaria.js');
+    const agenda = new AgendaDiaria();
+    for (const fecha of ['2025-03-10', '2026-03-10', '2026-03-15']) {
+      const dia = new Date(fecha);
+      await db.$transaction(async tx => {
+        const original = await proyectarObligaciones(tx, inst, dia, dia);
+        const grilla = await proyectarObligaciones(tx, inst, dia, dia, {}, agenda);
+        assert.equal(grilla.length, original.length);
+        for (let i = 0; i < original.length; i++) assert.deepEqual(grilla[i], original[i], 'Diferencia en la fila ' + i);
+        console.log('✔ Misma proyección en ambas consultas', fecha, original.length);
+      }, { isolationLevel: 'RepeatableRead', timeout: 30000 });
+    }
+  }
+  const { loginCompleto } = await import('./primer-ingreso.mjs');
 
   // ── 2. API real con throttler real ──
   const api = spawn(process.execPath, ['dist/main.js'], { stdio: 'ignore', env: { ...process.env, TRUSTED_PROXIES: '127.0.0.1' } });
@@ -141,47 +166,95 @@ try {
       console.log(`  ${nombre}: n=${e.n} p50=${e.p50} p95=${e.p95} max=${e.max} ms, ${e.rps} req/s, errores=${errores} ${JSON.stringify(estados)}, ${e.maxBytes} B, RSS ${e.rssMB} MB`);
       return e;
     }
-    const pags = Math.max(1, Math.floor(P.docentes / 50));
-    await escenario('listado docentes (50/página)', 'lectura', S, (c, i) => `/docentes?pagina=${1 + ((c + i) % pags)}&porPagina=50`);
-    await escenario('búsqueda docentes', 'lectura', S, (c, i) => `/docentes?buscar=PERFIL00${(c + i) % 10}`);
-    await escenario('listado histórico licencias', 'lectura', S, (c, i) => `/solicitudes?pagina=${1 + ((c * 7 + i) % Math.max(1, Math.floor(P.licencias / 25)))}&porPagina=25`);
-    await escenario('asistencias de un día', 'lectura', S, (c, i) => `/asistencias?fecha=2026-0${3 + (i % 6)}-1${c % 10}`);
-    await escenario('calendario 30 días', 'lectura', S, (c, i) => `/reportes/calendario?desde=2026-0${3 + (i % 6)}-01&hasta=2026-0${3 + (i % 6)}-30`, { porCliente: 10 });
-    await escenario('panel', 'lectura', S, '/reportes/panel', { porCliente: 10 });
-    await escenario('auditoría', 'lectura', A, (c, i) => `/auditoria?pagina=${1 + i}&porPagina=50`, { porCliente: 10 });
-    const martin = (await db.docente.findFirstOrThrow({ where: { dni: { not: { startsWith: '8' } }, usuario: { email: 'martin.fernandez@demo.edu.ar' } }, include: { designaciones: true } }));
-    const tipoId = tipo.id;
-    await escenario('alta de borrador (escritura simple)', 'escritura', S, '/solicitudes', {
-      metodo: 'POST', porCliente: 5,
-      cuerpo: (c, i) => { const d = new Date(Date.UTC(2028, 0, 3 + c * 30 + i * 2)); const f = d.toISOString().slice(0, 10); return { docenteId: martin.id, tipoLicenciaId: tipoId, designacionIds: [martin.designaciones[0].id], fechaDesde: f, fechaHasta: f }; },
-    });
-    // Informes mensuales e IL (un cliente, como los genera Secretaría).
-    await escenario('planilla mensual (JSON)', 'informe', S, '/secretaria/documentos/planilla-mensual?anio=2026&mes=3', { porCliente: 3, conc: 1 });
-    await escenario('IL-02 PDF', 'informe', S, '/secretaria/documentos/il/il2/pdf?anio=2026&mes=3', { porCliente: 3, conc: 1 });
-    await escenario('informe licencias por período XLSX', 'informe', S, '/reportes/informes/licencias-por-periodo?formato=xlsx&desde=2025-03-01&hasta=2026-11-30', { porCliente: 3, conc: 1 });
+    const foco = process.argv.includes('--foco');
+    const fechaDia = (c, i) => `2026-0${3 + (i % 6)}-1${c % 10}`;
+    const paginas = Math.max(1, Math.floor(P.designaciones / 50));
+    await escenario('planilla diaria (50/página)', 'lectura', S, (c, i) =>
+      `/asistencias?fecha=${fechaDia(c,i)}&pagina=${1 + (c + i) % paginas}`, { porCliente: foco ? 5 : 20 });
+    await escenario('grilla por obligación (100/página)', 'lectura', S, (c, i) =>
+      `/asistencias/obligaciones?desde=${fechaDia(c,i)}&hasta=${fechaDia(c,i)}&pagina=1&soloConFranjaORegistro=true`, { porCliente: foco ? 3 : 10 });
+    await escenario('planilla mensual XLSX', 'informe', S, '/secretaria/documentos/planilla-mensual?anio=2026&mes=3', { porCliente: 3, conc: 1 });
+    if (lecturas) {
+      assert.ok(informe.escenarios.every(e => !e.errores), 'Errores HTTP durante las lecturas de asistencia');
+      return;
+    }
+    if (!foco) {
+      const pags = Math.max(1, Math.floor(P.docentes / 50));
+      await escenario('listado docentes (50/página)', 'lectura', S, (c, i) => `/docentes?pagina=${1 + ((c + i) % pags)}&porPagina=50`);
+      await escenario('búsqueda docentes', 'lectura', S, (c, i) => `/docentes?buscar=PERFIL00${(c + i) % 10}`);
+      await escenario('listado histórico licencias', 'lectura', S, (c, i) => `/solicitudes?pagina=${1 + ((c * 7 + i) % Math.max(1, Math.floor(P.licencias / 25)))}&porPagina=25`);
+      await escenario('asistencias de un día', 'lectura', S, (c, i) => `/asistencias?fecha=2026-0${3 + (i % 6)}-1${c % 10}`);
+      await escenario('calendario 30 días', 'lectura', S, (c, i) => `/reportes/calendario?desde=2026-0${3 + (i % 6)}-01&hasta=2026-0${3 + (i % 6)}-30`, { porCliente: 10 });
+      await escenario('panel', 'lectura', S, '/reportes/panel', { porCliente: 10 });
+      await escenario('auditoría', 'lectura', A, (c, i) => `/auditoria?pagina=${1 + i}&porPagina=50`, { porCliente: 10 });
+      const martin = (await db.docente.findFirstOrThrow({ where: { dni: { not: { startsWith: '8' } }, usuario: { email: 'martin.fernandez@demo.edu.ar' } }, include: { designaciones: true } }));
+      const tipoId = tipo.id;
+      await escenario('alta de borrador (escritura simple)', 'escritura', S, '/solicitudes', {
+        metodo: 'POST', porCliente: 5,
+        cuerpo: (c, i) => { const d = new Date(Date.UTC(2028, 0, 3 + c * 30 + i * 2)); const f = d.toISOString().slice(0, 10); return { docenteId: martin.id, tipoLicenciaId: tipoId, designacionIds: [martin.designaciones[0].id], fechaDesde: f, fechaHasta: f }; },
+      });
+      // Informes mensuales e IL (un cliente, como los genera Secretaría).
+      await escenario('IL-02 PDF', 'informe', S, '/secretaria/documentos/il/il2/pdf?anio=2026&mes=3', { porCliente: 3, conc: 1 });
+      await escenario('informe licencias por período XLSX', 'informe', S, '/reportes/informes/licencias-por-periodo?formato=xlsx&desde=2025-03-01&hasta=2026-11-30', { porCliente: 3, conc: 1 });
 
+    }
     // Importación (staging + plan) de N filas sintéticas.
-    const xlsx = await planilla(Array.from({ length: P.filas }, () => fila()));
+    const xlsx = await planilla(Array.from({ length: P.filas }, (_, i) => fila({
+      apellido: 'SINTETICO' + [676, 26, 1].map(n => String.fromCharCode(65 + Math.floor(i / n) % 26)).join(''),
+      dni: String(94000000 + i), uc: 'Unidad sintética ' + i,
+    })));
     const fd = new FormData();
     fd.append('archivo', new Blob([xlsx], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'perfil.xlsx');
     let t = performance.now();
     const sub = await req(S, 'POST', '/secretaria/importaciones/planilla-mensual', fd, { form: true });
-    const tSubida = performance.now() - t;
-    let tPlan = NaN, tAplicar = NaN, aplicadas = null;
-    if (sub.status === 200) {
-      t = performance.now();
-      const plan = await req(S, 'GET', `/secretaria/importaciones/${sub.data.id}/plan`);
-      tPlan = performance.now() - t;
-      if (plan.status === 200) {
-        t = performance.now();
-        const ap = await req(S, 'POST', `/secretaria/importaciones/${sub.data.id}/aplicar`, { clave: randomUUID(), planHuella: plan.data.huella });
-        tAplicar = performance.now() - t;
-        aplicadas = ap.status;
-      }
+    const msSubida = ms(performance.now() - t);
+    assert.equal(sub.status, 200, 'analizar el archivo completo');
+    assert.equal(sub.data.items.length, P.filas);
+    const ruta = '/secretaria/importaciones/' + sub.data.id;
+    t = performance.now();
+    const plan = await req(S, 'GET', ruta + '/plan');
+    const msPlan = ms(performance.now() - t);
+    assert.equal(plan.status, 200, 'validar el primer bloque');
+    const { huella, totales, restantes, limiteAtomico } = plan.data;
+    assert.equal(totales.filas, Math.min(P.filas, limiteAtomico));
+    assert.equal(totales.errores, 0);
+    assert.equal(restantes, P.filas - totales.filas);
+    console.log('✔ vista previa', { msSubida, msPlan, filas: totales.filas, restantes });
+    const body = { clave: randomUUID(), planHuella: huella, modo: 'PARCIAL', motivo: 'Ensayo autorizado de laboratorio', autorizacion: 'Fuente sintética' };
+    if (restantes) {
+      const todo = await req(S, 'POST', ruta + '/aplicar', { ...body, clave: randomUUID(), modo: 'ATOMICO' });
+      assert.equal(todo.status, 409, 'un plan parcial no permite aplicar todo el lote');
     }
-    informe.importacion = { filas: P.filas, bytes: xlsx.length, subida: sub.status, msSubida: ms(tSubida), msPlan: ms(tPlan), msAplicar: ms(tAplicar), aplicar: aplicadas, ...memoria(),
-      mensaje: sub.status === 200 ? undefined : JSON.stringify(sub.data).slice(0, 160) };
+    t = performance.now();
+    const ap = await req(S, 'POST', ruta + '/aplicar', body);
+    const msAplicar = ms(performance.now() - t);
+    assert.equal(ap.status, 200, 'aplicar el primer bloque');
+    assert.equal(ap.data.aplicados, totales.filas);
+    assert.equal(ap.data.pendientes, restantes);
+    assert.equal(ap.data.lote.estado, restantes ? 'PARCIAL' : 'APLICADO');
+    const repetida = await req(S, 'POST', ruta + '/aplicar', body);
+    assert.equal(repetida.data.aplicacion.id, ap.data.aplicacion.id);
+    assert.equal(repetida.data.lote.items.filter(i => i.estado === 'APLICADO').length, totales.filas);
+    informe.importacion = { filas: P.filas, bytes: xlsx.length, msSubida, msPlan, msAplicar, aplicadas: ap.data.aplicados, restantes, ...memoria() };
     console.log('  importación', JSON.stringify(informe.importacion));
+    if (escala === 'chico' && restantes) {
+      const ultimo = await req(S, 'GET', ruta + '/plan');
+      assert.equal(ultimo.status, 200);
+      assert.notEqual(ultimo.data.huella, huella);
+      assert.equal(ultimo.data.totales.filas, restantes);
+      assert.equal(ultimo.data.restantes, 0);
+      const previas = new Set(plan.data.filas.map(f => f.id));
+      assert.ok(ultimo.data.filas.every(f => !previas.has(f.id)));
+      const fin = await req(S, 'POST', ruta + '/aplicar', {
+        ...body, modo: 'ATOMICO', clave: randomUUID(), planHuella: ultimo.data.huella,
+      });
+      assert.equal(fin.status, 200, 'confirmar el último bloque');
+      assert.equal(fin.data.aplicados, restantes);
+      assert.equal(fin.data.pendientes, 0);
+      assert.equal(fin.data.lote.estado, 'APLICADO');
+      assert.equal(fin.data.lote.items.filter(i => i.estado === 'APLICADO').length, P.filas);
+      console.log('✔ Lote completo en dos confirmaciones', P.filas);
+    }
   } finally {
     api.kill('SIGTERM');
   }
@@ -205,9 +278,10 @@ try {
 
   informe.entorno = { node: process.versions.node, cpus: cpus().length, modeloCpu: cpus()[0]?.model, memoriaGB: +(totalmem() / 2 ** 30).toFixed(1), postgres: (await db.$queryRaw`SHOW server_version`)[0].server_version };
   console.log('INFORME ' + JSON.stringify(informe));
-  const inesperados = informe.escenarios.filter((e) => Object.keys(e.estados).some((s) => +s >= 500));
-  assert.deepEqual(inesperados.map((e) => e.nombre), [], 'errores 5xx bajo carga');
-  console.log(`✔ perfil ${escala}: ${informe.escenarios.length} escenarios sin errores 5xx`);
-} finally {
+  const inesperados = informe.escenarios.filter((e) => e.errores > 0);
+  assert.deepEqual(inesperados.map((e) => e.nombre), [], 'errores HTTP bajo carga');
+  console.log(`✔ perfil ${escala}: ${informe.escenarios.length} escenarios sin errores HTTP`);
+}
+try { await ejecutarPerfil(); } finally {
   await db.$disconnect();
 }

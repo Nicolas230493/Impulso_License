@@ -107,7 +107,7 @@ vigente el día de la aprobación** (algunas páginas del mismo proveedor se con
 | F12 | **Parcial** | Throttler real en todas las pruebas; Redis compartido entre réplicas no ensayado (ya obligatorio en producción). Permisos no degradados (`seguridad006`) |
 | F13 | **OK local** | `respaldo006`: 78 tablas idénticas (conteo + md5), 0 FK sin validar, 92 triggers, objetos idénticos; a escala: dump 6,4 s / 13 MiB, restore 13,8 s |
 | F14 | **Ensayado parcialmente** | Upgrade/rollback de aplicación compatible (migración aditiva); restore en base nueva. Release cloud fallido: Fase B |
-| F15 | **Medido local** | Subida 10 MB OK / 11 MB → 413; hoja > 5.000 filas → 400; plan de importación ≈ 79 ms/fila (1.000 filas 78,7 s; límite práctico ≈ 1.400 filas con el timeout de 120 s); RSS API 200–440 MB bajo carga |
+| F15 | **Medido local** | Subida de 10 MB aceptada y de 11 MB rechazada con 413. El 22/12 se analizaron 5.000 filas de datos en 7,6 s. Validar las primeras 300 tomó 20 s y aplicarlas 49,5 s. La API alcanzó 971 MiB de memoria residente. |
 | F16 | **OK local** | Sin secretos en `dist` del frontend ni del backend, ni en logs del contenedor; inventario de recursos/costos: ninguno creado |
 | F17 | **Pendiente** | Pruebas con usuarios de Secretaría/Dirección/Docente sobre staging (Fase B) |
 
@@ -119,8 +119,11 @@ vigente el día de la aprobación** (algunas páginas del mismo proveedor se con
 - **Producción exige Redis y ClamAV** (fail-closed): staging con `NODE_ENV=production` necesita ambos servicios (costo y
   recursos a aprobar).
 - Adaptador de almacenamiento remoto: depende del proveedor elegido; se implementa contra la interfaz ensayada.
-- Importaciones grandes (> ~1.400 filas en este hardware) y planilla diaria de asistencia con muchos clientes: ver
-  SPEC-006_RESULTADO §7.
+- Antes de elegir el servidor, revisar el margen de memoria sobre los 971 MiB observados, los tiempos máximos
+  de petición y la posibilidad de importaciones simultáneas. En el ensayo de 500 filas con otras pruebas en
+  ejecución, una petición de aplicación duró 68,3 s. Falta medir los 17 bloques de una planilla de
+  5.000 filas hasta el final. La grilla diaria superó el objetivo de 800 ms con diez clientes
+  (p95 de 1.492 ms). Ver SPEC-006_RESULTADO §7.
 
 ## 8. Puerta de aprobación (pregunta para Nico)
 

@@ -14,7 +14,7 @@ cerrar() { lab cerrar >/dev/null 2>&1 || true; rm -rf "$LAB"; }
 trap cerrar EXIT
 
 SUITES="${SUITES:-smoke seguridad ley647 secretaria asistencia002 cierre003 documentos004 importacion005b seguridad006 tareas007}"
-[ "${NAVEGADOR:-0}" = "1" ] && SUITES="$SUITES navegador004b navegador005b"
+[ "${NAVEGADOR:-0}" = "1" ] && SUITES="$SUITES navegador002 navegador004b navegador005b"
 
 (cd "$LAB" && npm install --no-audit --no-fund --ignore-scripts --silent "node-linux-x64@$NODE_LAB")
 lab copiar "$REPO"

@@ -44,7 +44,7 @@ type Campo = 'nombre' | 'dni' | 'cantidad' | 'revista' | 'disposicion' | 'unidad
  */
 export const MAPEO_PLANILLA = {
   tipo: 'PLANILLA_MENSUAL' as const,
-  version: 1,
+  version: 2,
   nombre: 'Planilla mensual de asistencia (modelo EN BLANCO 2026)',
   definicion: {
     // Orden significativo: "Unidad curricular" antes que "año".
@@ -62,7 +62,7 @@ export const MAPEO_PLANILLA = {
     combinadas: 'Celda combinada en DNI o disposición: conflicto; en otras columnas: aviso.',
     ocultas: 'Las hojas ocultas se omiten con aviso; las filas ocultas se leen con aviso.',
     resumenes: 'Los totales mensuales (días, inasistencias) son resumen legado: no generan asistencias diarias.',
-    limites: { hojas: 20, filas: 5000, columnas: 60 },
+    limites: { hojas: 20, filas: 5000, filasFisicas: 5050, columnas: 60 },
   },
 };
 
@@ -137,8 +137,9 @@ export async function leerPlanillaMensual(archivo: Buffer): Promise<PlanillaLeid
 
   for (const ws of wb.worksheets) {
     if (ws.state && ws.state !== 'visible') { avisos.push(`Hoja oculta "${ws.name}" omitida: si contiene datos válidos, muéstrela y vuelva a cargar`); continue; }
-    if (ws.rowCount > limites.filas || ws.columnCount > limites.columnas)
-      throw new PlanillaInvalidaError(`La hoja "${ws.name}" excede el tamaño admitido (${limites.filas} filas, ${limites.columnas} columnas)`);
+    if (ws.rowCount > limites.filasFisicas || ws.columnCount > limites.columnas)
+      throw new PlanillaInvalidaError(`La hoja "${ws.name}" excede el tamaño admitido (${limites.filasFisicas} filas con encabezados, ${limites.columnas} columnas)`);
+    const inicioHoja = filas.length;
     const anioHoja = /\b(20\d{2})\b/.exec(ws.name)?.[1];
     if (anioHoja && !encabezado.anio) encabezado.anio = Number(anioHoja);
     let seccion: Seccion = 'HORAS';
@@ -178,6 +179,8 @@ export async function leerPlanillaMensual(archivo: Buffer): Promise<PlanillaLeid
       if (!nombre && !dni) return;
       // Filas de totales o firmas dentro del listado.
       if (/^total|^firma|^observ/i.test(nombre)) return;
+      if (filas.length - inicioHoja >= limites.filas)
+        throw new PlanillaInvalidaError(`La hoja "${ws.name}" excede las ${limites.filas} filas de datos`);
       const problemas: string[] = [], avisosFila: string[] = [];
       for (const c of duplicados) problemas.push(`Fila ${n}: la hoja "${ws.name}" tiene la columna ${c} duplicada; corrija el encabezado`);
       for (const c of ['nombre', 'dni', 'cantidad', 'revista', 'disposicion', 'unidad', 'anio', 'carrera'] as Campo[]) {
