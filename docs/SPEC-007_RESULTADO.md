@@ -122,7 +122,7 @@ vigente el día de la aprobación** (algunas páginas del mismo proveedor se con
 - Antes de elegir el servidor, prever memoria para picos de 1,2 GB durante una importación de 5.000 filas
   y tiempos de petición de hasta 60 s en sus últimos bloques. Las importaciones simultáneas no se midieron.
   Cinco exportaciones de Excel simultáneas tardaron hasta 5,6 s cada una. La grilla diaria cumple el objetivo
-  de 800 ms con diez clientes (p95 de 717 ms). Ver SPEC-006_RESULTADO §7.
+  de 800 ms con diez clientes (p95 de 717 ms) en la escala inicial, pero no en ×5 (3,5 s). Ver SPEC-006_RESULTADO §7.
 
 ## 8. Puerta de aprobación (pregunta para Nico)
 

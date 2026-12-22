@@ -135,7 +135,7 @@ export class CierresService {
       const resumen = await this.resumenMes(tx, a.institucionId, anio, mes);
       return { periodo: claveMes(anio, mes), estado: actual?.estado ?? 'ABIERTO', version: actual?.version ?? 0, revision: actual?.revision ?? 0,
         ...this.evaluar(resumen, anio, mes), resumen };
-    }, { isolationLevel: 'RepeatableRead', timeout: 60000 });
+    }, { isolationLevel: 'RepeatableRead', timeout: 60000, maxWait: 10_000 });
   }
 
   async cerrar(a: Actor, dto: CerrarDto, id?: string) {

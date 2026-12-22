@@ -18,7 +18,7 @@ Equipo: Intel Celeron N4020 (2 núcleos), 7,6 GB; Node 22.24.0.
 | Defectos confirmados y corregidos | 3: comodines LIKE sin escapar (bajo); plan de importación cuadrático (medio, disponibilidad); `unzipper` Zip Slip transitivo (alto en npm audit, no alcanzable) |
 | H-015 | Node 22 unificado (`.nvmrc` 22.24.0, engines `>=22.12.0 <23`, CI desde `.nvmrc`) |
 | H-016 | Readiness real; CI falla si la API no queda lista; E2E con guard DB-008 en CI |
-| H-013 | Revisión del 23/12 en §7. Cumplen la planilla paginada, la grilla diaria (p95 de 717 ms) y el Excel mensual. Se aplicó completa una planilla de 5.000 filas en 17 bloques. Quedan el perfil ×5 y la memoria de la importación. |
+| H-013 | Revisión del 23/12 en §7. En la escala inicial cumplen la planilla paginada, la grilla diaria (p95 de 717 ms) y el Excel mensual, y se aplicó completa una planilla de 5.000 filas. En el perfil ×5, la grilla (p95 de 3,5 s) y la planilla paginada (918 ms) superan los 800 ms. |
 | Tareas programadas | Exclusión entre réplicas e idempotencia por ventana (detalle en SPEC-007) |
 | Backup/restore | Ensayado con hashes; RPO/RTO propuestos |
 
@@ -221,12 +221,40 @@ La generación llevó entre 264 y 317 s. Cada medición se hizo en una base reci
   todos los bloques llevó 1.140 s (19 min), sin contar los 6,6 s del análisis inicial. El tiempo de cada bloque
   crece con las filas ya aplicadas: validar pasó de 15,6 a 25,9 s y aplicar, de 37,8 a 59,0 s. Ninguna petición
   superó los 60 s. La API alcanzó un pico de 1.195 MB de memoria residente y terminó en 873 MB.
-- **Pendientes.** El servidor necesita margen para picos de 1,2 GB por importación. Revisar el crecimiento por bloque
-  antes de lotes mayores o importaciones simultáneas. Sigue pendiente el perfil ×5. El script renueva la sesión
+- **Crecimiento por bloque.** La planilla sintética crea una materia distinta por fila y todos los códigos comparten
+  los mismos 16 caracteres (`UC---UNIDAD-SINT…`). Así, `codigoLibre` y la búsqueda de la materia por nombre recorren
+  todas las materias ya creadas. Con `--materias=40`, que reparte 3.000 filas entre 40 materias como una planilla
+  real, el tiempo quedó estable: validar tardó entre 13,3 y 13,5 s y aplicar entre 32,2 y 32,8 s en los bloques 2 a 9.
+  El lote completo tardó 443 s, contra 610 s con una materia por fila, y la memoria llegó a 718 MB. Se probó resolver
+  `codigoLibre` en PostgreSQL con tandas de candidatos y `NOT EXISTS`. Resultó más lento que el código actual a partir
+  de unas 1.500 materias con el mismo prefijo (28,6 s contra 20,0 s para validar el bloque 7), así que se descartó.
+- **Pendientes.** El servidor necesita margen para picos de 1,2 GB por importación de 5.000 filas. No se midieron
+  importaciones simultáneas.
+
+**Perfil ×5 (23/12/2026).** 1.000 agentes, 3.500 designaciones, 752.500 asistencias y 15.000 licencias. La base
+ocupó 1.424 MB y la generación llevó 1.580 s. Lecturas con diez clientes y Excel con uno:
+
+| Operación | Solicitudes | p50 en ms | p95 en ms | Solicitudes/s | Errores HTTP |
+|---|---:|---:|---:|---:|---:|
+| Planilla diaria, 50 designaciones por página | 200 | 723 | **918** | 13,5 | 0 |
+| Grilla diaria, primera corrida | 100 | 1.450 | 2.284 | 6,1 | **5** |
+| Grilla diaria, con espera de conexión | 100 | 1.510 | **3.524** | 5,7 | 0 |
+| Planilla mensual XLSX, marzo de 2026 | 3 | 10.410 | 11.459 | 0,1 | 0 |
+
+- **Errores 500 corregidos.** En la primera corrida, 5 solicitudes de la grilla fallaron con `P2028`: la transacción
+  `RepeatableRead` esperaba más de los 2 s que Prisma concede por defecto para obtener una conexión del pool. La
+  grilla y la evaluación de cierres esperan ahora hasta 10 s (`maxWait`), igual que la importación. Bajo carga, la
+  solicitud tarda más en lugar de fallar. La comparación con la consulta general no mostró diferencias (3.505 y
+  3.506 filas por día).
+- **Rendimiento a ×5.** Una jornada tiene 3.506 filas, cinco veces más que en la escala inicial. La grilla calcula el
+  resumen y los conflictos de toda la jornada en el único hilo de Node antes de paginar, así que con diez clientes
+  hay cola. Para cumplir 800 ms a esta escala habría que calcular el resumen aparte o filtrar la grilla por sede o
+  turno. La planilla mensual tardó 11,5 s, por debajo de los 15 s. El script renueva la sesión
   cada 8 minutos porque el token de acceso dura 15 y el lote completo tarda más.
 - **Reproducción.** En una base nueva generada con `--solo-generar`, ejecutar `inicial 10 --reutilizar --pendientes` para el
   Excel simultáneo y la importación completa, y `inicial 10 --reutilizar --lecturas` para la grilla. El desglose de la
-  grilla se obtiene con `node --cpu-prof test/perfil-grilla.mjs 30` sobre la misma base.
+  grilla se obtiene con `node --cpu-prof test/perfil-grilla.mjs 30` sobre la misma base. Para la importación con
+  materias repetidas usar `chico 10 --reutilizar --pendientes --filas=3000 --materias=40`.
 
 **Resiliencia (Q06):** tareas programadas con lease y unicidad por ventana (dos instancias, caída con lease vencido,
 reintentos 5/10/20 min con tope 3, catch-up y atrasos — `tareas007`); importación idempotente por clave y huella
@@ -274,7 +302,7 @@ Estado = verificado por pruebas automatizadas en este ciclo; no implica validaci
 | RF-03 | Altas/bajas con instrumento e historial | Verificado | secretaria, importacion005b; `RevisionPeriodo` |
 | RF-04 | Carreras, planes, unidades | Verificado | secretaria, importacion005b; `codigoLibre` corregido |
 | RF-05 | Control de carga horaria (32 hs) | Verificado técnicamente; referencia normativa pendiente | asistencia002 (`carga_temporal`) |
-| RF-06 | Asistencia por fecha/horario | Verificado; grilla diaria con p95 de 717 ms con 10 clientes | asistencia002, navegador002; perfil §7 |
+| RF-06 | Asistencia por fecha/horario | Verificado; grilla diaria con p95 de 717 ms con 10 clientes (3,5 s en ×5) | asistencia002, navegador002; perfil §7 |
 | RF-07 | Licencias, paros, feriados | Verificado | ley647, cierre003 |
 | RF-08 | Licencias por designación, artículos, instrumentos | Verificado | ley647 |
 | RF-09 | Historial de licencias y documentos | Verificado | ley647, seguridad; S06 |

@@ -2,14 +2,14 @@
 // Uso, sobre una base recién migrada y sembrada:  lab backend N node test/perfil006.mjs [chico|inicial|x5] [concurrencia=10]
 // --solo-generar prepara la base. --reutilizar mide sobre una base ya preparada. --foco limita la carga a asistencia e importación.
 // --lecturas compara ambas proyecciones y mide solo asistencia, sin volver a importar.
-// --pendientes mide el Excel mensual con 1, 3 y 5 clientes simultáneos y aplica la importación hasta el último bloque.
+// --filas=N fija el tamaño de la planilla importada y --materias=N cuántas materias distintas usa. --pendientes mide el Excel mensual con 1, 3 y 5 clientes simultáneos y aplica la importación hasta el último bloque.
 // El perfil chico también comprueba la confirmación del bloque final de la importación.
 // Mide con la API real y el throttler real (cada cliente virtual con su propia IP detrás de un proxy de confianza local).
 // No es un SLA: es una línea de base reproducible para comparar contra los objetivos propuestos en la SPEC.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { openSync, readFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 import { setTimeout as esperar } from 'node:timers/promises';
 import { PrismaClient } from '@prisma/client';
@@ -22,8 +22,13 @@ const ESCALAS = {
   x5: { docentes: 1_000, designaciones: 3_500, asistencias: 750_000, licencias: 15_000, filas: 5_000 },
 };
 const escala = process.argv[2] ?? 'inicial';
-const P = ESCALAS[escala];
+const P = ESCALAS[escala] && { ...ESCALAS[escala] };
 assert.ok(P, 'escala: chico | inicial | x5');
+// --filas=N cambia solo el tamaño de la planilla importada.
+const filas = process.argv.find(x => x.startsWith('--filas='));
+if (filas) P.filas = Number(filas.slice(8));
+// --materias=N reparte las filas entre N materias, como una planilla real. Sin la opción, cada fila crea una materia.
+const materias = Number(process.argv.find(x => x.startsWith('--materias='))?.slice(11) ?? 0);
 const CONC = Number(process.argv[3] ?? 10);
 const db = new PrismaClient();
 await verificar(db);
@@ -127,7 +132,10 @@ async function ejecutarPerfil() {
   const { loginCompleto } = await import('./primer-ingreso.mjs');
 
   // ── 2. API real con throttler real ──
-  const api = spawn(process.execPath, ['dist/main.js'], { stdio: 'ignore', env: { ...process.env, TRUSTED_PROXIES: '127.0.0.1' } });
+  // --log-api=archivo guarda la salida de la API para revisar errores bajo carga.
+  const logApi = process.argv.find(x => x.startsWith('--log-api='))?.slice(10);
+  const salida = logApi ? openSync(logApi, 'w') : 'ignore';
+  const api = spawn(process.execPath, ['dist/main.js'], { stdio: ['ignore', salida, salida], env: { ...process.env, TRUSTED_PROXIES: '127.0.0.1' } });
   try {
     for (let i = 0; i < 90; i++) { try { if ((await fetch(API + '/salud/listo')).status === 200) break; } catch { /* arrancando */ } await esperar(500); }
     const ipDe = (c) => `10.60.${Math.floor(c / 250)}.${1 + (c % 250)}`;
@@ -209,7 +217,7 @@ async function ejecutarPerfil() {
     // Importación (staging + plan) de N filas sintéticas.
     const xlsx = await planilla(Array.from({ length: P.filas }, (_, i) => fila({
       apellido: 'SINTETICO' + [676, 26, 1].map(n => String.fromCharCode(65 + Math.floor(i / n) % 26)).join(''),
-      dni: String(94000000 + i), uc: 'Unidad sintética ' + i,
+      dni: String(94000000 + i), uc: 'Unidad sintética ' + (materias ? i % materias : i),
     })));
     const fd = new FormData();
     fd.append('archivo', new Blob([xlsx], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'perfil.xlsx');
@@ -284,7 +292,7 @@ async function ejecutarPerfil() {
       informe.importacion.totalSeg = +(bloques.reduce((n, b) => n + b.msPlan + b.msAplicar, 0) / 1000).toFixed(1);
       console.log('✔ Lote completo en', bloques.length, 'bloques', informe.importacion.totalSeg, 's', JSON.stringify(memoria()));
     }
-    if (escala === 'chico' && restantes) {
+    if (escala === 'chico' && restantes && !pendientes) {
       const ultimo = await req(S, 'GET', ruta + '/plan');
       assert.equal(ultimo.status, 200);
       assert.notEqual(ultimo.data.huella, huella);

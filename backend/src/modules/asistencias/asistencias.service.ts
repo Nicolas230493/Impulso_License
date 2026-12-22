@@ -72,7 +72,8 @@ export class AsistenciasService {
         filas = todas.filter(x => x.horario || x.registro);
       }
       return {pagina,total:filas.length,resumen:totales(todas),filas:modo==='resumen'?[]:filas.slice((pagina-1)*100,pagina*100)};
-    },{isolationLevel:'RepeatableRead',timeout:30000});
+      // Con muchas lecturas simultáneas, esperar una conexión libre en lugar de responder 500 a los 2 s (P2028).
+    },{isolationLevel:'RepeatableRead',timeout:30000,maxWait:10_000});
   }
 
   async registrar(a:Actor,dto:PlanillaAsistenciaDto){
