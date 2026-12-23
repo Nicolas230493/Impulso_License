@@ -156,7 +156,10 @@ ok(!!disp && /^\d+\/\d{2}$/.test(disp.numero) && disp.serie === 'LICENCIAS', `la
 // ── Art. 350: al cesar un suplente se cancelan sus licencias, salvo maternidad y adopción ──────────────────────
 const diego = porLegajo['D-004'];
 const dDiego = (await designacionesDe(diego.id)).filter((d) => d.situacionRevista === 'SUPLENTE');
-r = await req(secre, 'POST', '/solicitudes', { docenteId: diego.id, motivoId: M['3.4'].id, designacionIds: dDiego.map((d) => d.id), fechaDesde: iso(20), fechaHasta: iso(30), fechaEvento: iso(19),
+// El caso prueba el cese. Diez días corridos inclusivos contienen como máximo los ocho
+// hábiles de 3.4.7. Con once, empezar un lunes podía bloquear la presentación por tope.
+const inicioDuelo = iso(20);
+r = await req(secre, 'POST', '/solicitudes', { docenteId: diego.id, motivoId: M['3.4'].id, designacionIds: dDiego.map((d) => d.id), fechaDesde: inicioDuelo, fechaHasta: iso(9, inicioDuelo), fechaEvento: iso(-1, inicioDuelo),
   variantes: dDiego.map((d) => ({ designacionId: d.id, varianteId: variante('3.4.7').id })) });
 const dueloDiego = r.data;
 ok(r.status === 201, 'Secretaría carga un duelo para el suplente', r.data);
