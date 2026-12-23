@@ -23,7 +23,8 @@ lab nueva 1
 lab backend 1 prisma validate
 lab backend 1 prisma generate >/dev/null
 lab backend 1 nest build
-[ "${NAVEGADOR:-0}" = "1" ] && lab frontend 1 vite build >/dev/null
+# Siempre: además de las suites de navegador, seguridad006 revisa que no haya secretos en frontend/dist.
+lab frontend 1 vite build >/dev/null
 
 i=1; fallas=0
 for s in $SUITES; do

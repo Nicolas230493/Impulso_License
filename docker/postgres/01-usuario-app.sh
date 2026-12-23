@@ -21,6 +21,10 @@ SELECT format('CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLIC
   WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app_user') \gexec
 SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEROLE NOCREATEDB', :'app_user', :'app_password') \gexec
 
+-- Extensión que usan las migraciones (exclusión de períodos solapados). La crea el administrador porque el dueño del
+-- esquema no tiene CREATE sobre la base; así `CREATE EXTENSION IF NOT EXISTS` de la migración no necesita permisos.
+CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public;
+
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT, TEMPORARY ON DATABASE :"db" TO :"owner_user", :"app_user";
 
