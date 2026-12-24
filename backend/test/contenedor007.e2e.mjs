@@ -59,7 +59,7 @@ try {
   const mig = spawnSync('docker', ['run', '--rm', '--network', 'host', '-e', 'DATABASE_URL', '-e', 'DATABASE_URL_MIGRACIONES', 'impulso-migrador:spec007-local'], { encoding: 'utf8' });
   assert.equal(mig.status, 0, mig.stderr.slice(-400));
   const [{ c }] = await db.$queryRaw`SELECT count(*)::int AS c FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL`;
-  assert.equal(c, 21);
+  assert.equal(c, 22);
   const seed = spawnSync('ts-node', ['--transpile-only', 'prisma/seed.ts'], { encoding: 'utf8' });
   assert.equal(seed.status, 0);
   bien(`F03 migrador en contenedor aparte: ${c} migraciones aplicadas sobre base nueva; seed sintético aplicado después`);

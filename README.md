@@ -167,6 +167,17 @@ reserva de violencia de género e informes IL1, IL2, estadística mensual, conce
 depende del paso del tiempo (tramo de haberes a los 2 años, dictamen vencido a las 24 h, alertas del art. 336) está en los
 tests unitarios del motor.
 
+`disposiciones010.e2e.mjs` comprueba las disposiciones de licencia:
+
+- En producción, autorizar una licencia que otorga la Dirección exige tener acreditadas la plantilla «Disposición de
+  licencia» y la regla aplicada (pantalla de acreditaciones documentales). Si falta algo, la licencia no se autoriza, no se
+  gasta número y la pantalla dice qué falta.
+- Fuera de producción sale siempre una muestra: número `MUESTRA-n/aa`, secuencia propia y marca «NO OFICIAL» en cada hoja.
+- El PDF se guarda al emitir y la descarga devuelve siempre ese archivo, aunque después cambien el legajo o la autoridad. La
+  base impide modificarlo o borrarlo.
+- Las disposiciones anteriores a este cambio, o importadas del libro, no tienen original guardado: se descargan con el aviso
+  «RECONSTRUCCIÓN CON DATOS ACTUALES».
+
 La prueba E2E recorre el circuito completo: solicitud → documentación → presentación → recepción → aprobación por pasos →
 superposición → reemplazo parcial → reincorporación anticipada → informes → auditoría → rotación de sesión.
 

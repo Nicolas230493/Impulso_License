@@ -151,7 +151,7 @@ ok(trasDic.estado === 'AUTORIZADA', 'con el dictamen favorable la autoriza la es
 r = await req(laura, 'GET', `/solicitudes/${salud.id}/disposicion.pdf`);
 ok(r.status === 200 && Buffer.from(r.data).subarray(0, 4).toString() === '%PDF', 'la titular descarga la disposición en PDF', r.status);
 const disp = trasDic.instrumentos?.find((i) => i.tipo === 'DISPOSICION');
-ok(!!disp && /^\d+\/\d{2}$/.test(disp.numero) && disp.serie === 'LICENCIAS', `la disposición queda numerada en la serie LICENCIAS (${disp?.numero})`, trasDic.instrumentos);
+ok(!!disp && /^MUESTRA-\d+\/\d{2}$/.test(disp.numero) && disp.serie === null, `fuera de producción la disposición es una muestra y no ocupa la serie oficial (${disp?.numero})`, trasDic.instrumentos);
 
 // ── Art. 350: al cesar un suplente se cancelan sus licencias, salvo maternidad y adopción ──────────────────────
 const diego = porLegajo['D-004'];

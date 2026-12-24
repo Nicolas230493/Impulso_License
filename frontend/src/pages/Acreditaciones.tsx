@@ -35,7 +35,7 @@ export function Acreditaciones() {
   return <div className="space-y-4">
     <Tarjeta titulo="Fuentes, plantillas y reglas de presentación">
       <Campo etiqueta="Documento">{id=><Select id={id} value={tipo} onChange={e=>seleccionar(e.target.value)}>
-        <option value="IL1">IL-01</option><option value="IL2">IL-02</option><option value="CONSTANCIA">Constancia de servicios</option>
+        <option value="IL1">IL-01</option><option value="IL2">IL-02</option><option value="CONSTANCIA">Constancia de servicios</option><option value="DISPOSICION">Disposición de licencia</option>
       </Select>}</Campo>
       <p className="mt-2 text-sm text-slate-600">La revisión y la acreditación requieren responsables distintos. Cada decisión queda registrada. No adjunte datos de agentes ni documentación médica.</p>
     </Tarjeta>

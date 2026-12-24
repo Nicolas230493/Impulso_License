@@ -1223,6 +1223,7 @@ model InstrumentoLegal {
   solicitud      SolicitudLicencia?    @relation(fields: [solicitudId], references: [id])
   archivo        Archivo?              @relation(fields: [archivoId], references: [id])
   reconocimiento ReconocimientoMedico?
+  emision        DisposicionEmitida?
 
   @@unique([institucionId, serie, anio, correlativo])
   @@index([solicitudId])
@@ -1869,4 +1870,17 @@ model EjecucionTarea {
   @@unique([tarea, ventana])
   @@index([tarea, estado, finalizadaEn])
   @@map("ejecuciones_tarea")
+}
+
+/// Original de cada disposición: datos y bytes tal como se emitieron. La base impide modificarlo o borrarlo.
+model DisposicionEmitida {
+  instrumentoId String           @id
+  instrumento   InstrumentoLegal @relation(fields: [instrumentoId], references: [id], onDelete: Restrict)
+  plantilla     String
+  /// Emitida fuera de producción: numeración aparte y marca visible, sin valor oficial.
+  muestra       Boolean
+  snapshot      Json
+  pdf           Bytes
+  sha256        String
+  emitida       DateTime         @default(now())
 }

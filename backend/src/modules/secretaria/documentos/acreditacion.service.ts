@@ -13,7 +13,9 @@ import { DecisionDocumentalDto, PrepararRevisionDto } from './emisiones.dto';
 export type Tipo = PrepararRevisionDto['tipo'];
 export const PLANTILLA_IL = 'il-v3';
 export const PLANTILLA_CONSTANCIA = 'servicios-v3';
+export const PLANTILLA_DISPOSICION = 'disposicion-v1';
 export function contrato(tipo: Tipo) {
+  if (tipo === 'DISPOSICION') return { plantilla: PLANTILLA_DISPOSICION, reglas: 'regla-congelada/serie-institucion-motivo-anio/v1' };
   return tipo === 'CONSTANCIA'
     ? { plantilla: PLANTILLA_CONSTANCIA, reglas: 'periodos-al-corte/serie-institucion-tipo-anio/v1' }
     : { plantilla: PLANTILLA_IL, reglas: 'mes-inicio/designacion/tramos-estables/serie-institucion-tipo-anio/sin-novedades/v1' };
@@ -77,7 +79,7 @@ export async function puertaDocumental(tx: Prisma.TransactionClient, inst: Insti
   if (!inst.nombre.trim() || !inst.cuof?.trim() || !inst.tituloAutoridad?.trim() || !inst.nombreAutoridad?.trim())
     bloqueos.push('Identidad, oficina o autoridad institucional incompleta');
   if (plantillas.length !== 1) bloqueos.push(plantillas.length ? 'Plantillas en conflicto' : 'Falta acreditar la plantilla, la serie y las reglas de presentación para el período');
-  if (tipo !== 'CONSTANCIA' && !articulos.length) bloqueos.push('Falta catálogo vigente con fuente acreditada');
+  if ((tipo === 'IL1' || tipo === 'IL2') && !articulos.length) bloqueos.push('Falta catálogo vigente con fuente acreditada');
   const muestra = await laboratorio(tx);
   if (!muestra && process.env.NODE_ENV !== 'production') bloqueos.push('Entorno de desarrollo. Solo se permiten borradores');
   const plantilla = plantillas.length === 1 ? referencia(plantillas[0]) : null;
@@ -112,16 +114,16 @@ export class AcreditacionService {
     if (hasta && hasta < desde) throw new BadRequestException('Vigencia invertida');
     const esArticulo = [d.reglaId,d.escalafon,d.codigo,d.articulo].some(v => v != null);
     if (esArticulo && (tipo === 'CONSTANCIA' || !d.reglaId || !d.escalafon || !d.codigo?.trim() || !claveArticulo(d.articulo)))
-      throw new BadRequestException('Indique regla, escalafón, código y artículo de la referencia IL');
+      throw new BadRequestException('Indique regla, escalafón, código y artículo de la referencia');
     return this.prisma.$transaction(async tx => {
       await bloquearCalendario(tx, a.institucionId, true);
       const i = await tx.institucion.findUniqueOrThrow({ where: { id: a.institucionId } });
       let articuloId: string | null = null;
       if (esArticulo) {
         const regla = await tx.reglaVariante.findFirst({ where: { id: d.reglaId, variante: { codigo: d.codigo, motivo: {
-          planillaIL: tipo as 'IL1'|'IL2', regimen: { institucionId: i.id } } } },
+          planillaIL: tipo === 'DISPOSICION' ? undefined : tipo as 'IL1'|'IL2', regimen: { institucionId: i.id } } } },
           include: { variante: { include: { motivo: { include: { regimen: true } } } } } });
-        if (!regla || !(tipo === 'IL1' ? [1] : [2,3,4]).includes(regla.variante.motivo.agrupacion)) throw new BadRequestException('Código, regla o planilla fuera del régimen institucional');
+        if (!regla || tipo !== 'DISPOSICION' && !(tipo === 'IL1' ? [1] : [2,3,4]).includes(regla.variante.motivo.agrupacion)) throw new BadRequestException('Código, regla o planilla fuera del régimen institucional');
         fuente.variante = firmaVariante(regla.variante);
         const regimen = regla.variante.motivo.regimen;
         if (desde < regla.vigenciaDesde || desde < regimen.vigenteDesde ||
@@ -195,9 +197,9 @@ export class AcreditacionService {
 
   async contexto(a: Actor, tipo: Tipo) {
     if (!tienePermiso(a,P.DOCUMENTOS_PREPARAR)) throw new ForbiddenException();
-    if (!['IL1','IL2','CONSTANCIA'].includes(tipo)) throw new BadRequestException('Tipo documental inválido');
+    if (!['IL1','IL2','CONSTANCIA','DISPOSICION'].includes(tipo)) throw new BadRequestException('Tipo documental inválido');
     const reglas = tipo === 'CONSTANCIA' ? [] : await this.prisma.reglaVariante.findMany({
-      where: { variante:{ motivo:{ planillaIL:tipo, regimen:{ institucionId:a.institucionId } } } },
+      where: { variante:{ motivo:{ planillaIL:tipo === 'DISPOSICION' ? undefined : tipo, regimen:{ institucionId:a.institucionId } } } },
       select:{ id:true, version:true, vigenciaDesde:true, vigenciaHasta:true,
         variante:{ select:{ codigo:true, encuadreLegal:true, revistas:true, motivo:{ select:{ regimen:{select:{codigo:true}} } } } } },
       orderBy:[{ variante:{codigo:'asc'} },{version:'desc'}],

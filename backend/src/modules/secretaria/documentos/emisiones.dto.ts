@@ -24,7 +24,7 @@ export class AnulacionDto {
 /** Una versión material de la fuente, identificable fuera de la aplicación.
  * Nunca se acepta una URL de descarga, ni una ruta a un archivo del servidor. */
 export class PrepararRevisionDto {
-  @IsIn(['IL1', 'IL2', 'CONSTANCIA']) tipo: 'IL1' | 'IL2' | 'CONSTANCIA';
+  @IsIn(['IL1', 'IL2', 'CONSTANCIA', 'DISPOSICION']) tipo: 'IL1' | 'IL2' | 'CONSTANCIA' | 'DISPOSICION';
   @IsString() @MaxLength(180) titulo: string;
   @IsString() @MaxLength(150) autoridad: string;
   @IsString() @MaxLength(180) referencia: string;
