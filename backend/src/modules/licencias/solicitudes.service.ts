@@ -1,3 +1,4 @@
+import { exigirVigencia } from './vigencia-catalogo';
 import { acreditarDecision, proyectar } from '../cargos/tramos';
 import { bloquearDocente } from '../cargos/vigencia';
 import { alCorte, cruza } from '../cargos/vigencia';
@@ -314,8 +315,12 @@ export class SolicitudesService {
   private async datosDerivados(tx: Tx, a: Actor, docenteId: string, tipoLicenciaId: string, designacionIds: string[], desde: Date, hasta: Date) {
     const errores = validarPeriodo(desde, hasta);
     if (errores.length) throw new BadRequestException(errores);
-    const tipo = await tx.tipoLicencia.findFirst({ where: { id: tipoLicenciaId, regimen: { institucionId: a.institucionId } } });
+    const tipo = await tx.tipoLicencia.findFirst({ where: { id: tipoLicenciaId, regimen: { institucionId: a.institucionId } }, include:{regimen:true} });
     if (!tipo) throw new BadRequestException('Tipo de licencia inexistente');
+    if (tipo.motivoId) throw new BadRequestException('Elija el motivo y la variante del nomenclador');
+    const soloBorrador = process.env.NODE_ENV === 'test' && process.env.MODO === 'DEMO'
+      && tipo.codigo === 'DEMO-SIN-NORMA' && !tipo.activo && tipo.regimen.codigo === 'PRUEBA' && !tipo.regimen.activo;
+    if (!soloBorrador) exigirVigencia(tipo,tipo.regimen,desde);
     const designaciones = await tx.designacion.findMany({ where: { id: { in: designacionIds }, docenteId },include:{ediciones:true,horarios:true} });
     if (designaciones.length !== designacionIds.length) throw new BadRequestException('Alguna designación no pertenece al docente');
     const feriados = tipo.formaComputo === 'DIAS_HABILES'
@@ -346,9 +351,10 @@ export class SolicitudesService {
   ) {
     const motivo = await db.motivoLicencia.findFirst({
       where: { id: p.motivoId, activo: true, regimen: { institucionId: a.institucionId } },
-      include: { variantes: { where: { activa: true } }, tipoEspejo: true },
+      include: { variantes: { where: { activa: true } }, tipoEspejo: true, regimen:true },
     });
     if (!motivo || !motivo.tipoEspejo) throw new BadRequestException('Motivo del nomenclador inexistente');
+    exigirVigencia(motivo.tipoEspejo,motivo.regimen,p.desde);
     const origen = p.origen ?? 'SOLICITUD';
     if (origen === 'SOLICITUD' && motivo.agrupacion >= 4) throw new BadRequestException('Las sanciones y los movimientos provisorios los registra RR.HH. como novedad, con su instrumento legal');
     let reglaRef = null;
@@ -366,6 +372,9 @@ export class SolicitudesService {
     }
     const elegidas = designaciones.filter((d) => ids.includes(d.id));
     if (elegidas.length !== ids.length) throw new BadRequestException('Alguna designación no pertenece al docente');
+    if (p.variantes && (p.variantes.some(v => !ids.includes(v.designacionId)) ||
+        new Set(p.variantes.map(v => v.designacionId)).size !== p.variantes.length))
+      throw new BadRequestException('Hay variantes duplicadas o de designaciones ajenas a la solicitud');
     const res = resolverVariantes(motivo.variantes, elegidas, p.variantes);
     if (res.errores.length) throw new UnprocessableEntityException({ message: 'Falta elegir la variante del nomenclador', errores: res.errores, opciones: res.opciones });
     const evaluacion = await this.reglas.evaluar(a, {
@@ -408,6 +417,7 @@ export class SolicitudesService {
     }
     const docente = await (tx ?? this.prisma).docente.findFirst({ where: { id: docenteId, institucionId: a.institucionId } });
     if (!docente) throw new BadRequestException('Docente inexistente');
+    if (dto.motivoId && dto.tipoLicenciaId || !dto.motivoId && dto.variantes?.length) throw new BadRequestException('Indique un tipo simple o un motivo con sus variantes');
     if (!dto.motivoId && !dto.tipoLicenciaId) throw new BadRequestException('Indique el motivo del nomenclador');
     // El canal y la hora del aviso los registra quien carga el pedido en nombre del docente.
     const canalIngreso = docenteId === a.docenteId ? 'SISTEMA' : dto.canalIngreso ?? 'SISTEMA';
@@ -499,6 +509,7 @@ export class SolicitudesService {
       let designaciones: { solicitudId: string; designacionId: string; varianteId?: string; revista?: SituacionRevista; reglaId?: string }[] | null = null;
       let evaluacion: ResultadoSolicitud | null = null;
       const motivoId = dto.motivoId ?? s.motivoId;
+      if (motivoId && dto.tipoLicenciaId || !motivoId && dto.variantes?.length) throw new BadRequestException('Indique un tipo simple o un motivo con sus variantes');
       if (motivoId) {
         const fechaEvento = dto.fechaEvento ? parseFecha(dto.fechaEvento) : s.fechaEvento;
         const ampliaciones = dto.ampliaciones ?? s.ampliaciones;

@@ -1,0 +1,2414 @@
+{
+  "metadata": {
+    "version": "1.0",
+    "modo": "DEMO",
+    "descripcion": "Fixture lógico para adaptar al schema.prisma vigente; no es un dump ni contrato API. Estructura institucional observada, operación íntegramente ficticia.",
+    "fechaCorte": "2026-04-30",
+    "fuenteCatalogos": "EN BLANCO 2026.xlsx (encabezado y siglas); PLANILLA MODELO 2026.docx; Observaciones.",
+    "catalogosAcreditados": false,
+    "prohibidoProduccion": true
+  },
+  "instituciones": [
+    {
+      "id": "INST-MANTOVANI",
+      "nombre": "IES Juan Mantovani",
+      "cue": "220107700",
+      "cuof": "1449",
+      "region": "IV-A",
+      "localidad": "Presidencia Roque Sáenz Peña",
+      "provincia": "Chaco",
+      "zonaHoraria": "America/Argentina/Cordoba",
+      "estadoFuente": "OBSERVADO_PENDIENTE_VALIDACION"
+    }
+  ],
+  "sedes": [
+    {
+      "id": "SEDE-DEMO-01",
+      "institucionId": "INST-MANTOVANI",
+      "nombre": "Sede principal (demo)",
+      "estadoFuente": "SIMULADO"
+    }
+  ],
+  "carreras": [
+    {
+      "id": "CAR-PEI",
+      "institucionId": "INST-MANTOVANI",
+      "sigla": "PEI",
+      "nombre": "Profesorado de Educación en Nivel Inicial",
+      "estadoFuente": "OBSERVADO_PENDIENTE_VALIDACION"
+    },
+    {
+      "id": "CAR-PEE",
+      "institucionId": "INST-MANTOVANI",
+      "sigla": "PEE",
+      "nombre": "Profesorado de Educación Especial con Orientación en Discapacidad Intelectual",
+      "estadoFuente": "OBSERVADO_PENDIENTE_VALIDACION"
+    },
+    {
+      "id": "CAR-PEP",
+      "institucionId": "INST-MANTOVANI",
+      "sigla": "PEP",
+      "nombre": "Profesorado para la Educación Primaria",
+      "estadoFuente": "OBSERVADO_PENDIENTE_VALIDACION"
+    },
+    {
+      "id": "CAR-ART",
+      "institucionId": "INST-MANTOVANI",
+      "sigla": "ART",
+      "nombre": "Profesorado de Educación Superior de Artes con orientación en Grabado o Pintura o Escultura",
+      "estadoFuente": "OBSERVADO_PENDIENTE_VALIDACION"
+    },
+    {
+      "id": "CAR-BIB",
+      "institucionId": "INST-MANTOVANI",
+      "sigla": "BIB",
+      "nombre": "Profesorado para la Formación Docente en Bibliotecología",
+      "estadoFuente": "OBSERVADO_PENDIENTE_VALIDACION"
+    }
+  ],
+  "planes": [
+    {
+      "id": "PLAN-PEI-D1",
+      "carreraId": "CAR-PEI",
+      "version": "DEMO-1",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "instrumento": "DEMO-NO-OFICIAL",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "PLAN-PEE-D1",
+      "carreraId": "CAR-PEE",
+      "version": "DEMO-1",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "instrumento": "DEMO-NO-OFICIAL",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "PLAN-PEP-D1",
+      "carreraId": "CAR-PEP",
+      "version": "DEMO-1",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "instrumento": "DEMO-NO-OFICIAL",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "PLAN-ART-D1",
+      "carreraId": "CAR-ART",
+      "version": "DEMO-1",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "instrumento": "DEMO-NO-OFICIAL",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "PLAN-BIB-D1",
+      "carreraId": "CAR-BIB",
+      "version": "DEMO-1",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "instrumento": "DEMO-NO-OFICIAL",
+      "estadoFuente": "SIMULADO"
+    }
+  ],
+  "unidadesCurriculares": [
+    {
+      "id": "UC-PEI-01",
+      "nombre": "Diseño y construcción de materiales y objetos lúdicos",
+      "estadoFuente": "OBSERVADO_PENDIENTE_VALIDACION"
+    },
+    {
+      "id": "UC-PEE-01",
+      "nombre": "Ciencias Naturales y su Didáctica",
+      "estadoFuente": "OBSERVADO_PENDIENTE_VALIDACION"
+    },
+    {
+      "id": "UC-PEP-01",
+      "nombre": "Didáctica general (demo)",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "UC-ART-01",
+      "nombre": "Taller de producción artística (demo)",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "UC-BIB-01",
+      "nombre": "Organización bibliográfica (demo)",
+      "estadoFuente": "SIMULADO"
+    }
+  ],
+  "ofertas": [
+    {
+      "id": "OF-PEI-A",
+      "planId": "PLAN-PEI-D1",
+      "unidadId": "UC-PEI-01",
+      "sedeId": "SEDE-DEMO-01",
+      "ciclo": 2026,
+      "anioCarrera": 2,
+      "comision": "A",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OF-PEI-B",
+      "planId": "PLAN-PEI-D1",
+      "unidadId": "UC-PEI-01",
+      "sedeId": "SEDE-DEMO-01",
+      "ciclo": 2026,
+      "anioCarrera": 2,
+      "comision": "B",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OF-PEE-A",
+      "planId": "PLAN-PEE-D1",
+      "unidadId": "UC-PEE-01",
+      "sedeId": "SEDE-DEMO-01",
+      "ciclo": 2026,
+      "anioCarrera": 3,
+      "comision": "A",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OF-PEE-B",
+      "planId": "PLAN-PEE-D1",
+      "unidadId": "UC-PEE-01",
+      "sedeId": "SEDE-DEMO-01",
+      "ciclo": 2026,
+      "anioCarrera": 3,
+      "comision": "B",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OF-PEP-A",
+      "planId": "PLAN-PEP-D1",
+      "unidadId": "UC-PEP-01",
+      "sedeId": "SEDE-DEMO-01",
+      "ciclo": 2026,
+      "anioCarrera": 1,
+      "comision": "A",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OF-PEP-B",
+      "planId": "PLAN-PEP-D1",
+      "unidadId": "UC-PEP-01",
+      "sedeId": "SEDE-DEMO-01",
+      "ciclo": 2026,
+      "anioCarrera": 1,
+      "comision": "B",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OF-ART-A",
+      "planId": "PLAN-ART-D1",
+      "unidadId": "UC-ART-01",
+      "sedeId": "SEDE-DEMO-01",
+      "ciclo": 2026,
+      "anioCarrera": 1,
+      "comision": "A",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OF-ART-B",
+      "planId": "PLAN-ART-D1",
+      "unidadId": "UC-ART-01",
+      "sedeId": "SEDE-DEMO-01",
+      "ciclo": 2026,
+      "anioCarrera": 1,
+      "comision": "B",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OF-BIB-A",
+      "planId": "PLAN-BIB-D1",
+      "unidadId": "UC-BIB-01",
+      "sedeId": "SEDE-DEMO-01",
+      "ciclo": 2026,
+      "anioCarrera": 1,
+      "comision": "A",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OF-BIB-B",
+      "planId": "PLAN-BIB-D1",
+      "unidadId": "UC-BIB-01",
+      "sedeId": "SEDE-DEMO-01",
+      "ciclo": 2026,
+      "anioCarrera": 1,
+      "comision": "B",
+      "estadoFuente": "SIMULADO"
+    }
+  ],
+  "personal": [
+    {
+      "id": "AG-DEMO-01",
+      "nombre": "Agente de Prueba 01",
+      "apellido": "FICTICIO",
+      "identificadorExterno": "DEMO-0001",
+      "dni": null,
+      "email": "agente01@example.invalid",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "AG-DEMO-02",
+      "nombre": "Agente de Prueba 02",
+      "apellido": "FICTICIO",
+      "identificadorExterno": "DEMO-0002",
+      "dni": null,
+      "email": "agente02@example.invalid",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "AG-DEMO-03",
+      "nombre": "Agente de Prueba 03",
+      "apellido": "FICTICIO",
+      "identificadorExterno": "DEMO-0003",
+      "dni": null,
+      "email": "agente03@example.invalid",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "AG-DEMO-04",
+      "nombre": "Agente de Prueba 04",
+      "apellido": "FICTICIO",
+      "identificadorExterno": "DEMO-0004",
+      "dni": null,
+      "email": "agente04@example.invalid",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "AG-DEMO-05",
+      "nombre": "Agente de Prueba 05",
+      "apellido": "FICTICIO",
+      "identificadorExterno": "DEMO-0005",
+      "dni": null,
+      "email": "agente05@example.invalid",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "AG-DEMO-06",
+      "nombre": "Agente de Prueba 06",
+      "apellido": "FICTICIO",
+      "identificadorExterno": "DEMO-0006",
+      "dni": null,
+      "email": "agente06@example.invalid",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "AG-DEMO-07",
+      "nombre": "Agente de Prueba 07",
+      "apellido": "FICTICIO",
+      "identificadorExterno": "DEMO-0007",
+      "dni": null,
+      "email": "agente07@example.invalid",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "AG-DEMO-08",
+      "nombre": "Agente de Prueba 08",
+      "apellido": "FICTICIO",
+      "identificadorExterno": "DEMO-0008",
+      "dni": null,
+      "email": "agente08@example.invalid",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "AG-DEMO-09",
+      "nombre": "Agente de Prueba 09",
+      "apellido": "FICTICIO",
+      "identificadorExterno": "DEMO-0009",
+      "dni": null,
+      "email": "agente09@example.invalid",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "AG-DEMO-10",
+      "nombre": "Agente de Prueba 10",
+      "apellido": "FICTICIO",
+      "identificadorExterno": "DEMO-0010",
+      "dni": null,
+      "email": "agente10@example.invalid",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "AG-DEMO-11",
+      "nombre": "Agente de Prueba 11",
+      "apellido": "FICTICIO",
+      "identificadorExterno": "DEMO-0011",
+      "dni": null,
+      "email": "agente11@example.invalid",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "AG-DEMO-12",
+      "nombre": "Agente de Prueba 12",
+      "apellido": "FICTICIO",
+      "identificadorExterno": "DEMO-0012",
+      "dni": null,
+      "email": "agente12@example.invalid",
+      "estadoFuente": "SIMULADO"
+    }
+  ],
+  "cargos": [
+    {
+      "id": "CARGO-BED",
+      "nombre": "Bedel",
+      "estadoFuente": "OBSERVADO_PENDIENTE_VALIDACION"
+    },
+    {
+      "id": "CARGO-BIBL",
+      "nombre": "Bibliotecaria/o",
+      "estadoFuente": "OBSERVADO_PENDIENTE_VALIDACION"
+    },
+    {
+      "id": "CARGO-SEC",
+      "nombre": "Secretaría",
+      "estadoFuente": "OBSERVADO_PENDIENTE_VALIDACION"
+    },
+    {
+      "id": "CARGO-DIR",
+      "nombre": "Dirección de estudios",
+      "estadoFuente": "OBSERVADO_PENDIENTE_VALIDACION"
+    }
+  ],
+  "designaciones": [
+    {
+      "id": "DES-01",
+      "agenteId": "AG-DEMO-01",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CATEDRA",
+      "ofertaId": "OF-PEI-A",
+      "cargoId": null
+    },
+    {
+      "id": "DES-02",
+      "agenteId": "AG-DEMO-01",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CATEDRA",
+      "ofertaId": "OF-PEE-A",
+      "cargoId": null
+    },
+    {
+      "id": "DES-03",
+      "agenteId": "AG-DEMO-02",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CATEDRA",
+      "ofertaId": "OF-PEP-A",
+      "cargoId": null
+    },
+    {
+      "id": "DES-04",
+      "agenteId": "AG-DEMO-02",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CATEDRA",
+      "ofertaId": "OF-BIB-A",
+      "cargoId": null
+    },
+    {
+      "id": "DES-05",
+      "agenteId": "AG-DEMO-03",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CATEDRA",
+      "ofertaId": "OF-ART-A",
+      "cargoId": null
+    },
+    {
+      "id": "DES-06",
+      "agenteId": "AG-DEMO-04",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CATEDRA",
+      "ofertaId": "OF-PEI-B",
+      "cargoId": null
+    },
+    {
+      "id": "DES-07",
+      "agenteId": "AG-DEMO-05",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CATEDRA",
+      "ofertaId": "OF-PEE-B",
+      "cargoId": null
+    },
+    {
+      "id": "DES-08",
+      "agenteId": "AG-DEMO-06",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CATEDRA",
+      "ofertaId": "OF-PEP-B",
+      "cargoId": null
+    },
+    {
+      "id": "DES-09",
+      "agenteId": "AG-DEMO-07",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CATEDRA",
+      "ofertaId": "OF-ART-B",
+      "cargoId": null
+    },
+    {
+      "id": "DES-10",
+      "agenteId": "AG-DEMO-08",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CATEDRA",
+      "ofertaId": "OF-BIB-B",
+      "cargoId": null
+    },
+    {
+      "id": "DES-11",
+      "agenteId": "AG-DEMO-09",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CATEDRA",
+      "ofertaId": "OF-PEI-A",
+      "cargoId": null
+    },
+    {
+      "id": "DES-12",
+      "agenteId": "AG-DEMO-10",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CATEDRA",
+      "ofertaId": "OF-PEP-A",
+      "cargoId": null
+    },
+    {
+      "id": "DES-13",
+      "agenteId": "AG-DEMO-11",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CARGO",
+      "ofertaId": null,
+      "cargoId": "CARGO-BED"
+    },
+    {
+      "id": "DES-14",
+      "agenteId": "AG-DEMO-12",
+      "sedeId": "SEDE-DEMO-01",
+      "tipo": "CARGO",
+      "ofertaId": null,
+      "cargoId": "CARGO-SEC"
+    }
+  ],
+  "periodosDesignacion": [
+    {
+      "id": "DES-01-P1",
+      "designacionId": "DES-01",
+      "desde": "2026-02-01",
+      "hasta": "2026-03-15",
+      "revista": "INTERINO",
+      "horasCatedra": 12,
+      "instrumento": "DEMO-01-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-01-P2",
+      "designacionId": "DES-01",
+      "desde": "2026-03-16",
+      "hasta": null,
+      "revista": "TITULAR",
+      "horasCatedra": 18,
+      "instrumento": "DEMO-01-2",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-02-P1",
+      "designacionId": "DES-02",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "revista": "INTERINO",
+      "horasCatedra": 14,
+      "instrumento": "DEMO-02-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-03-P1",
+      "designacionId": "DES-03",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "revista": "INTERINO",
+      "horasCatedra": 8,
+      "instrumento": "DEMO-03-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-04-P1",
+      "designacionId": "DES-04",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "revista": "INTERINO",
+      "horasCatedra": 6,
+      "instrumento": "DEMO-04-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-05-P1",
+      "designacionId": "DES-05",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "revista": "INTERINO",
+      "horasCatedra": 10,
+      "instrumento": "DEMO-05-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-06-P1",
+      "designacionId": "DES-06",
+      "desde": "2026-02-01",
+      "hasta": "2026-03-31",
+      "revista": "SUPLENTE",
+      "horasCatedra": 6,
+      "instrumento": "DEMO-06-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-06-P2",
+      "designacionId": "DES-06",
+      "desde": "2026-04-13",
+      "hasta": null,
+      "revista": "SUPLENTE",
+      "horasCatedra": 6,
+      "instrumento": "DEMO-06-2",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-07-P1",
+      "designacionId": "DES-07",
+      "desde": "2026-02-01",
+      "hasta": "2026-03-31",
+      "revista": "SUPLENTE",
+      "horasCatedra": 9,
+      "instrumento": "DEMO-07-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-08-P1",
+      "designacionId": "DES-08",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "revista": "INTERINO",
+      "horasCatedra": 12,
+      "instrumento": "DEMO-08-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-09-P1",
+      "designacionId": "DES-09",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "revista": "INTERINO",
+      "horasCatedra": 8,
+      "instrumento": "DEMO-09-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-10-P1",
+      "designacionId": "DES-10",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "revista": "INTERINO",
+      "horasCatedra": 10,
+      "instrumento": "DEMO-10-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-11-P1",
+      "designacionId": "DES-11",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "revista": "INTERINO",
+      "horasCatedra": 4,
+      "instrumento": "DEMO-11-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-12-P1",
+      "designacionId": "DES-12",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "revista": "INTERINO",
+      "horasCatedra": 4,
+      "instrumento": "DEMO-12-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-13-P1",
+      "designacionId": "DES-13",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "revista": "INTERINO",
+      "horasCatedra": null,
+      "instrumento": "DEMO-13-1",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "DES-14-P1",
+      "designacionId": "DES-14",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "revista": "INTERINO",
+      "horasCatedra": null,
+      "instrumento": "DEMO-14-1",
+      "estadoFuente": "SIMULADO"
+    }
+  ],
+  "horarios": [
+    {
+      "id": "HOR-DES-01-P1",
+      "periodoId": "DES-01-P1",
+      "diaSemanaISO": 2,
+      "inicio": "08:00",
+      "fin": "09:00",
+      "desde": "2026-02-01",
+      "hasta": "2026-03-15",
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-01-P2",
+      "periodoId": "DES-01-P2",
+      "diaSemanaISO": 2,
+      "inicio": "08:00",
+      "fin": "09:00",
+      "desde": "2026-03-16",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-02-P1",
+      "periodoId": "DES-02-P1",
+      "diaSemanaISO": 4,
+      "inicio": "10:00",
+      "fin": "11:00",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-03-P1",
+      "periodoId": "DES-03-P1",
+      "diaSemanaISO": 4,
+      "inicio": "12:00",
+      "fin": "13:00",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-04-P1",
+      "periodoId": "DES-04-P1",
+      "diaSemanaISO": 5,
+      "inicio": "14:00",
+      "fin": "15:00",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-05-P1",
+      "periodoId": "DES-05-P1",
+      "diaSemanaISO": 1,
+      "inicio": "08:00",
+      "fin": "09:00",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-06-P1",
+      "periodoId": "DES-06-P1",
+      "diaSemanaISO": 2,
+      "inicio": "10:00",
+      "fin": "11:00",
+      "desde": "2026-02-01",
+      "hasta": "2026-03-31",
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-06-P2",
+      "periodoId": "DES-06-P2",
+      "diaSemanaISO": 2,
+      "inicio": "10:00",
+      "fin": "11:00",
+      "desde": "2026-04-13",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-07-P1",
+      "periodoId": "DES-07-P1",
+      "diaSemanaISO": 3,
+      "inicio": "12:00",
+      "fin": "13:00",
+      "desde": "2026-02-01",
+      "hasta": "2026-03-31",
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-08-P1",
+      "periodoId": "DES-08-P1",
+      "diaSemanaISO": 4,
+      "inicio": "14:00",
+      "fin": "15:00",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-09-P1",
+      "periodoId": "DES-09-P1",
+      "diaSemanaISO": 5,
+      "inicio": "08:00",
+      "fin": "09:00",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-10-P1",
+      "periodoId": "DES-10-P1",
+      "diaSemanaISO": 1,
+      "inicio": "10:00",
+      "fin": "11:00",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-11-P1",
+      "periodoId": "DES-11-P1",
+      "diaSemanaISO": 2,
+      "inicio": "12:00",
+      "fin": "13:00",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-12-P1",
+      "periodoId": "DES-12-P1",
+      "diaSemanaISO": 3,
+      "inicio": "14:00",
+      "fin": "15:00",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-13-P1",
+      "periodoId": "DES-13-P1",
+      "diaSemanaISO": 4,
+      "inicio": "08:00",
+      "fin": "09:00",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    },
+    {
+      "id": "HOR-DES-14-P1",
+      "periodoId": "DES-14-P1",
+      "diaSemanaISO": 5,
+      "inicio": "10:00",
+      "fin": "11:00",
+      "desde": "2026-02-01",
+      "hasta": null,
+      "estadoFuente": "SIMULADO",
+      "nota": "Franja de muestra; no representa toda la carga semanal."
+    }
+  ],
+  "calendario": [
+    {
+      "id": "CAL-D1",
+      "sedeId": "SEDE-DEMO-01",
+      "desde": "2026-03-23",
+      "hasta": "2026-03-23",
+      "tipo": "ASUETO",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "CAL-D2",
+      "sedeId": "SEDE-DEMO-01",
+      "desde": "2026-04-06",
+      "hasta": "2026-04-06",
+      "tipo": "RECESO",
+      "estadoFuente": "SIMULADO"
+    }
+  ],
+  "obligaciones": [
+    {
+      "id": "OB-DES-01-P1-2026-02-24",
+      "periodoId": "DES-01-P1",
+      "horarioId": "HOR-DES-01-P1",
+      "fecha": "2026-02-24",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-01-P1-2026-03-10",
+      "periodoId": "DES-01-P1",
+      "horarioId": "HOR-DES-01-P1",
+      "fecha": "2026-03-10",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-01-P2-2026-03-17",
+      "periodoId": "DES-01-P2",
+      "horarioId": "HOR-DES-01-P2",
+      "fecha": "2026-03-17",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-01-P2-2026-03-24",
+      "periodoId": "DES-01-P2",
+      "horarioId": "HOR-DES-01-P2",
+      "fecha": "2026-03-24",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-01-P2-2026-03-31",
+      "periodoId": "DES-01-P2",
+      "horarioId": "HOR-DES-01-P2",
+      "fecha": "2026-03-31",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-01-P2-2026-04-07",
+      "periodoId": "DES-01-P2",
+      "horarioId": "HOR-DES-01-P2",
+      "fecha": "2026-04-07",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-01-P2-2026-04-14",
+      "periodoId": "DES-01-P2",
+      "horarioId": "HOR-DES-01-P2",
+      "fecha": "2026-04-14",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-02-P1-2026-02-26",
+      "periodoId": "DES-02-P1",
+      "horarioId": "HOR-DES-02-P1",
+      "fecha": "2026-02-26",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-02-P1-2026-03-12",
+      "periodoId": "DES-02-P1",
+      "horarioId": "HOR-DES-02-P1",
+      "fecha": "2026-03-12",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-02-P1-2026-03-19",
+      "periodoId": "DES-02-P1",
+      "horarioId": "HOR-DES-02-P1",
+      "fecha": "2026-03-19",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-02-P1-2026-03-26",
+      "periodoId": "DES-02-P1",
+      "horarioId": "HOR-DES-02-P1",
+      "fecha": "2026-03-26",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-02-P1-2026-04-02",
+      "periodoId": "DES-02-P1",
+      "horarioId": "HOR-DES-02-P1",
+      "fecha": "2026-04-02",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-02-P1-2026-04-09",
+      "periodoId": "DES-02-P1",
+      "horarioId": "HOR-DES-02-P1",
+      "fecha": "2026-04-09",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-02-P1-2026-04-16",
+      "periodoId": "DES-02-P1",
+      "horarioId": "HOR-DES-02-P1",
+      "fecha": "2026-04-16",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-03-P1-2026-02-26",
+      "periodoId": "DES-03-P1",
+      "horarioId": "HOR-DES-03-P1",
+      "fecha": "2026-02-26",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-03-P1-2026-03-12",
+      "periodoId": "DES-03-P1",
+      "horarioId": "HOR-DES-03-P1",
+      "fecha": "2026-03-12",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-03-P1-2026-03-19",
+      "periodoId": "DES-03-P1",
+      "horarioId": "HOR-DES-03-P1",
+      "fecha": "2026-03-19",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-03-P1-2026-03-26",
+      "periodoId": "DES-03-P1",
+      "horarioId": "HOR-DES-03-P1",
+      "fecha": "2026-03-26",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-03-P1-2026-04-02",
+      "periodoId": "DES-03-P1",
+      "horarioId": "HOR-DES-03-P1",
+      "fecha": "2026-04-02",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-03-P1-2026-04-09",
+      "periodoId": "DES-03-P1",
+      "horarioId": "HOR-DES-03-P1",
+      "fecha": "2026-04-09",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-03-P1-2026-04-16",
+      "periodoId": "DES-03-P1",
+      "horarioId": "HOR-DES-03-P1",
+      "fecha": "2026-04-16",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-04-P1-2026-02-27",
+      "periodoId": "DES-04-P1",
+      "horarioId": "HOR-DES-04-P1",
+      "fecha": "2026-02-27",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-04-P1-2026-03-13",
+      "periodoId": "DES-04-P1",
+      "horarioId": "HOR-DES-04-P1",
+      "fecha": "2026-03-13",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-04-P1-2026-03-20",
+      "periodoId": "DES-04-P1",
+      "horarioId": "HOR-DES-04-P1",
+      "fecha": "2026-03-20",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-04-P1-2026-03-27",
+      "periodoId": "DES-04-P1",
+      "horarioId": "HOR-DES-04-P1",
+      "fecha": "2026-03-27",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-04-P1-2026-04-03",
+      "periodoId": "DES-04-P1",
+      "horarioId": "HOR-DES-04-P1",
+      "fecha": "2026-04-03",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-04-P1-2026-04-10",
+      "periodoId": "DES-04-P1",
+      "horarioId": "HOR-DES-04-P1",
+      "fecha": "2026-04-10",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-04-P1-2026-04-17",
+      "periodoId": "DES-04-P1",
+      "horarioId": "HOR-DES-04-P1",
+      "fecha": "2026-04-17",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-05-P1-2026-02-23",
+      "periodoId": "DES-05-P1",
+      "horarioId": "HOR-DES-05-P1",
+      "fecha": "2026-02-23",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-05-P1-2026-03-09",
+      "periodoId": "DES-05-P1",
+      "horarioId": "HOR-DES-05-P1",
+      "fecha": "2026-03-09",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-05-P1-2026-03-16",
+      "periodoId": "DES-05-P1",
+      "horarioId": "HOR-DES-05-P1",
+      "fecha": "2026-03-16",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-05-P1-2026-03-30",
+      "periodoId": "DES-05-P1",
+      "horarioId": "HOR-DES-05-P1",
+      "fecha": "2026-03-30",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-05-P1-2026-04-13",
+      "periodoId": "DES-05-P1",
+      "horarioId": "HOR-DES-05-P1",
+      "fecha": "2026-04-13",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-06-P1-2026-02-24",
+      "periodoId": "DES-06-P1",
+      "horarioId": "HOR-DES-06-P1",
+      "fecha": "2026-02-24",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-06-P1-2026-03-10",
+      "periodoId": "DES-06-P1",
+      "horarioId": "HOR-DES-06-P1",
+      "fecha": "2026-03-10",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-06-P1-2026-03-17",
+      "periodoId": "DES-06-P1",
+      "horarioId": "HOR-DES-06-P1",
+      "fecha": "2026-03-17",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-06-P1-2026-03-24",
+      "periodoId": "DES-06-P1",
+      "horarioId": "HOR-DES-06-P1",
+      "fecha": "2026-03-24",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-06-P1-2026-03-31",
+      "periodoId": "DES-06-P1",
+      "horarioId": "HOR-DES-06-P1",
+      "fecha": "2026-03-31",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-06-P2-2026-04-14",
+      "periodoId": "DES-06-P2",
+      "horarioId": "HOR-DES-06-P2",
+      "fecha": "2026-04-14",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-07-P1-2026-02-25",
+      "periodoId": "DES-07-P1",
+      "horarioId": "HOR-DES-07-P1",
+      "fecha": "2026-02-25",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-07-P1-2026-03-11",
+      "periodoId": "DES-07-P1",
+      "horarioId": "HOR-DES-07-P1",
+      "fecha": "2026-03-11",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-07-P1-2026-03-18",
+      "periodoId": "DES-07-P1",
+      "horarioId": "HOR-DES-07-P1",
+      "fecha": "2026-03-18",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-07-P1-2026-03-25",
+      "periodoId": "DES-07-P1",
+      "horarioId": "HOR-DES-07-P1",
+      "fecha": "2026-03-25",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-08-P1-2026-02-26",
+      "periodoId": "DES-08-P1",
+      "horarioId": "HOR-DES-08-P1",
+      "fecha": "2026-02-26",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-08-P1-2026-03-12",
+      "periodoId": "DES-08-P1",
+      "horarioId": "HOR-DES-08-P1",
+      "fecha": "2026-03-12",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-08-P1-2026-03-19",
+      "periodoId": "DES-08-P1",
+      "horarioId": "HOR-DES-08-P1",
+      "fecha": "2026-03-19",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-08-P1-2026-03-26",
+      "periodoId": "DES-08-P1",
+      "horarioId": "HOR-DES-08-P1",
+      "fecha": "2026-03-26",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-08-P1-2026-04-02",
+      "periodoId": "DES-08-P1",
+      "horarioId": "HOR-DES-08-P1",
+      "fecha": "2026-04-02",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-08-P1-2026-04-09",
+      "periodoId": "DES-08-P1",
+      "horarioId": "HOR-DES-08-P1",
+      "fecha": "2026-04-09",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-08-P1-2026-04-16",
+      "periodoId": "DES-08-P1",
+      "horarioId": "HOR-DES-08-P1",
+      "fecha": "2026-04-16",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-09-P1-2026-02-27",
+      "periodoId": "DES-09-P1",
+      "horarioId": "HOR-DES-09-P1",
+      "fecha": "2026-02-27",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-09-P1-2026-03-13",
+      "periodoId": "DES-09-P1",
+      "horarioId": "HOR-DES-09-P1",
+      "fecha": "2026-03-13",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-09-P1-2026-03-20",
+      "periodoId": "DES-09-P1",
+      "horarioId": "HOR-DES-09-P1",
+      "fecha": "2026-03-20",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-09-P1-2026-03-27",
+      "periodoId": "DES-09-P1",
+      "horarioId": "HOR-DES-09-P1",
+      "fecha": "2026-03-27",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-09-P1-2026-04-03",
+      "periodoId": "DES-09-P1",
+      "horarioId": "HOR-DES-09-P1",
+      "fecha": "2026-04-03",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-09-P1-2026-04-10",
+      "periodoId": "DES-09-P1",
+      "horarioId": "HOR-DES-09-P1",
+      "fecha": "2026-04-10",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-09-P1-2026-04-17",
+      "periodoId": "DES-09-P1",
+      "horarioId": "HOR-DES-09-P1",
+      "fecha": "2026-04-17",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-10-P1-2026-02-23",
+      "periodoId": "DES-10-P1",
+      "horarioId": "HOR-DES-10-P1",
+      "fecha": "2026-02-23",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-10-P1-2026-03-09",
+      "periodoId": "DES-10-P1",
+      "horarioId": "HOR-DES-10-P1",
+      "fecha": "2026-03-09",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-10-P1-2026-03-16",
+      "periodoId": "DES-10-P1",
+      "horarioId": "HOR-DES-10-P1",
+      "fecha": "2026-03-16",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-10-P1-2026-03-30",
+      "periodoId": "DES-10-P1",
+      "horarioId": "HOR-DES-10-P1",
+      "fecha": "2026-03-30",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-10-P1-2026-04-13",
+      "periodoId": "DES-10-P1",
+      "horarioId": "HOR-DES-10-P1",
+      "fecha": "2026-04-13",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-11-P1-2026-02-24",
+      "periodoId": "DES-11-P1",
+      "horarioId": "HOR-DES-11-P1",
+      "fecha": "2026-02-24",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-11-P1-2026-03-10",
+      "periodoId": "DES-11-P1",
+      "horarioId": "HOR-DES-11-P1",
+      "fecha": "2026-03-10",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-11-P1-2026-03-17",
+      "periodoId": "DES-11-P1",
+      "horarioId": "HOR-DES-11-P1",
+      "fecha": "2026-03-17",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-11-P1-2026-03-24",
+      "periodoId": "DES-11-P1",
+      "horarioId": "HOR-DES-11-P1",
+      "fecha": "2026-03-24",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-11-P1-2026-03-31",
+      "periodoId": "DES-11-P1",
+      "horarioId": "HOR-DES-11-P1",
+      "fecha": "2026-03-31",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-11-P1-2026-04-07",
+      "periodoId": "DES-11-P1",
+      "horarioId": "HOR-DES-11-P1",
+      "fecha": "2026-04-07",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-11-P1-2026-04-14",
+      "periodoId": "DES-11-P1",
+      "horarioId": "HOR-DES-11-P1",
+      "fecha": "2026-04-14",
+      "inicio": "12:00",
+      "fin": "13:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-12-P1-2026-02-25",
+      "periodoId": "DES-12-P1",
+      "horarioId": "HOR-DES-12-P1",
+      "fecha": "2026-02-25",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-12-P1-2026-03-11",
+      "periodoId": "DES-12-P1",
+      "horarioId": "HOR-DES-12-P1",
+      "fecha": "2026-03-11",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-12-P1-2026-03-18",
+      "periodoId": "DES-12-P1",
+      "horarioId": "HOR-DES-12-P1",
+      "fecha": "2026-03-18",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-12-P1-2026-03-25",
+      "periodoId": "DES-12-P1",
+      "horarioId": "HOR-DES-12-P1",
+      "fecha": "2026-03-25",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-12-P1-2026-04-01",
+      "periodoId": "DES-12-P1",
+      "horarioId": "HOR-DES-12-P1",
+      "fecha": "2026-04-01",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-12-P1-2026-04-08",
+      "periodoId": "DES-12-P1",
+      "horarioId": "HOR-DES-12-P1",
+      "fecha": "2026-04-08",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-12-P1-2026-04-15",
+      "periodoId": "DES-12-P1",
+      "horarioId": "HOR-DES-12-P1",
+      "fecha": "2026-04-15",
+      "inicio": "14:00",
+      "fin": "15:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-13-P1-2026-02-26",
+      "periodoId": "DES-13-P1",
+      "horarioId": "HOR-DES-13-P1",
+      "fecha": "2026-02-26",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-13-P1-2026-03-12",
+      "periodoId": "DES-13-P1",
+      "horarioId": "HOR-DES-13-P1",
+      "fecha": "2026-03-12",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-13-P1-2026-03-19",
+      "periodoId": "DES-13-P1",
+      "horarioId": "HOR-DES-13-P1",
+      "fecha": "2026-03-19",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-13-P1-2026-03-26",
+      "periodoId": "DES-13-P1",
+      "horarioId": "HOR-DES-13-P1",
+      "fecha": "2026-03-26",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-13-P1-2026-04-02",
+      "periodoId": "DES-13-P1",
+      "horarioId": "HOR-DES-13-P1",
+      "fecha": "2026-04-02",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-13-P1-2026-04-09",
+      "periodoId": "DES-13-P1",
+      "horarioId": "HOR-DES-13-P1",
+      "fecha": "2026-04-09",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-13-P1-2026-04-16",
+      "periodoId": "DES-13-P1",
+      "horarioId": "HOR-DES-13-P1",
+      "fecha": "2026-04-16",
+      "inicio": "08:00",
+      "fin": "09:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-14-P1-2026-02-27",
+      "periodoId": "DES-14-P1",
+      "horarioId": "HOR-DES-14-P1",
+      "fecha": "2026-02-27",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-14-P1-2026-03-13",
+      "periodoId": "DES-14-P1",
+      "horarioId": "HOR-DES-14-P1",
+      "fecha": "2026-03-13",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-14-P1-2026-03-20",
+      "periodoId": "DES-14-P1",
+      "horarioId": "HOR-DES-14-P1",
+      "fecha": "2026-03-20",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-14-P1-2026-03-27",
+      "periodoId": "DES-14-P1",
+      "horarioId": "HOR-DES-14-P1",
+      "fecha": "2026-03-27",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-14-P1-2026-04-03",
+      "periodoId": "DES-14-P1",
+      "horarioId": "HOR-DES-14-P1",
+      "fecha": "2026-04-03",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-14-P1-2026-04-10",
+      "periodoId": "DES-14-P1",
+      "horarioId": "HOR-DES-14-P1",
+      "fecha": "2026-04-10",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "OB-DES-14-P1-2026-04-17",
+      "periodoId": "DES-14-P1",
+      "horarioId": "HOR-DES-14-P1",
+      "fecha": "2026-04-17",
+      "inicio": "10:00",
+      "fin": "11:00",
+      "estadoFuente": "SIMULADO"
+    }
+  ],
+  "asistencia": [
+    {
+      "id": "ASI-0001",
+      "obligacionId": "OB-DES-01-P1-2026-02-24",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0002",
+      "obligacionId": "OB-DES-01-P1-2026-03-10",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0003",
+      "obligacionId": "OB-DES-01-P2-2026-03-17",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0004",
+      "obligacionId": "OB-DES-01-P2-2026-03-24",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0005",
+      "obligacionId": "OB-DES-01-P2-2026-03-31",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0006",
+      "obligacionId": "OB-DES-01-P2-2026-04-07",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0007",
+      "obligacionId": "OB-DES-01-P2-2026-04-14",
+      "estado": "AUSENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0008",
+      "obligacionId": "OB-DES-02-P1-2026-02-26",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0009",
+      "obligacionId": "OB-DES-02-P1-2026-03-12",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0010",
+      "obligacionId": "OB-DES-02-P1-2026-03-19",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0012",
+      "obligacionId": "OB-DES-02-P1-2026-04-02",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0013",
+      "obligacionId": "OB-DES-02-P1-2026-04-09",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 5,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0014",
+      "obligacionId": "OB-DES-02-P1-2026-04-16",
+      "estado": "AUSENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0015",
+      "obligacionId": "OB-DES-03-P1-2026-02-26",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0016",
+      "obligacionId": "OB-DES-03-P1-2026-03-12",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0017",
+      "obligacionId": "OB-DES-03-P1-2026-03-19",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0018",
+      "obligacionId": "OB-DES-03-P1-2026-03-26",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0019",
+      "obligacionId": "OB-DES-03-P1-2026-04-02",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0020",
+      "obligacionId": "OB-DES-03-P1-2026-04-09",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0021",
+      "obligacionId": "OB-DES-03-P1-2026-04-16",
+      "estado": "AUSENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0022",
+      "obligacionId": "OB-DES-04-P1-2026-02-27",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0023",
+      "obligacionId": "OB-DES-04-P1-2026-03-13",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0024",
+      "obligacionId": "OB-DES-04-P1-2026-03-20",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0025",
+      "obligacionId": "OB-DES-04-P1-2026-03-27",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0026",
+      "obligacionId": "OB-DES-04-P1-2026-04-03",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 5,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0027",
+      "obligacionId": "OB-DES-04-P1-2026-04-10",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0028",
+      "obligacionId": "OB-DES-04-P1-2026-04-17",
+      "estado": "AUSENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0029",
+      "obligacionId": "OB-DES-05-P1-2026-02-23",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0030",
+      "obligacionId": "OB-DES-05-P1-2026-03-09",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0031",
+      "obligacionId": "OB-DES-05-P1-2026-03-16",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0032",
+      "obligacionId": "OB-DES-05-P1-2026-03-30",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0034",
+      "obligacionId": "OB-DES-06-P1-2026-02-24",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0035",
+      "obligacionId": "OB-DES-06-P1-2026-03-10",
+      "estado": "AUSENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0036",
+      "obligacionId": "OB-DES-06-P1-2026-03-17",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0037",
+      "obligacionId": "OB-DES-06-P1-2026-03-24",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0038",
+      "obligacionId": "OB-DES-06-P1-2026-03-31",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0039",
+      "obligacionId": "OB-DES-06-P2-2026-04-14",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 5,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0040",
+      "obligacionId": "OB-DES-07-P1-2026-02-25",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0041",
+      "obligacionId": "OB-DES-07-P1-2026-03-11",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0042",
+      "obligacionId": "OB-DES-07-P1-2026-03-18",
+      "estado": "AUSENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0043",
+      "obligacionId": "OB-DES-07-P1-2026-03-25",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0044",
+      "obligacionId": "OB-DES-08-P1-2026-02-26",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0045",
+      "obligacionId": "OB-DES-08-P1-2026-03-12",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0046",
+      "obligacionId": "OB-DES-08-P1-2026-03-19",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0047",
+      "obligacionId": "OB-DES-08-P1-2026-03-26",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0048",
+      "obligacionId": "OB-DES-08-P1-2026-04-02",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0049",
+      "obligacionId": "OB-DES-08-P1-2026-04-09",
+      "estado": "AUSENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0050",
+      "obligacionId": "OB-DES-08-P1-2026-04-16",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0051",
+      "obligacionId": "OB-DES-09-P1-2026-02-27",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0052",
+      "obligacionId": "OB-DES-09-P1-2026-03-13",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 5,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0053",
+      "obligacionId": "OB-DES-09-P1-2026-03-20",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0054",
+      "obligacionId": "OB-DES-09-P1-2026-03-27",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0056",
+      "obligacionId": "OB-DES-09-P1-2026-04-10",
+      "estado": "AUSENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0057",
+      "obligacionId": "OB-DES-09-P1-2026-04-17",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0058",
+      "obligacionId": "OB-DES-10-P1-2026-02-23",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0059",
+      "obligacionId": "OB-DES-10-P1-2026-03-09",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0060",
+      "obligacionId": "OB-DES-10-P1-2026-03-16",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0061",
+      "obligacionId": "OB-DES-10-P1-2026-03-30",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0062",
+      "obligacionId": "OB-DES-10-P1-2026-04-13",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0063",
+      "obligacionId": "OB-DES-11-P1-2026-02-24",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0064",
+      "obligacionId": "OB-DES-11-P1-2026-03-10",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0065",
+      "obligacionId": "OB-DES-11-P1-2026-03-17",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 5,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0067",
+      "obligacionId": "OB-DES-11-P1-2026-03-31",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0068",
+      "obligacionId": "OB-DES-11-P1-2026-04-07",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0069",
+      "obligacionId": "OB-DES-11-P1-2026-04-14",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0070",
+      "obligacionId": "OB-DES-12-P1-2026-02-25",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0071",
+      "obligacionId": "OB-DES-12-P1-2026-03-11",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0072",
+      "obligacionId": "OB-DES-12-P1-2026-03-18",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0073",
+      "obligacionId": "OB-DES-12-P1-2026-03-25",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0074",
+      "obligacionId": "OB-DES-12-P1-2026-04-01",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0075",
+      "obligacionId": "OB-DES-12-P1-2026-04-08",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0076",
+      "obligacionId": "OB-DES-12-P1-2026-04-15",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0077",
+      "obligacionId": "OB-DES-13-P1-2026-02-26",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0078",
+      "obligacionId": "OB-DES-13-P1-2026-03-12",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 5,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0079",
+      "obligacionId": "OB-DES-13-P1-2026-03-19",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0080",
+      "obligacionId": "OB-DES-13-P1-2026-03-26",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0081",
+      "obligacionId": "OB-DES-13-P1-2026-04-02",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0082",
+      "obligacionId": "OB-DES-13-P1-2026-04-09",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0083",
+      "obligacionId": "OB-DES-13-P1-2026-04-16",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0084",
+      "obligacionId": "OB-DES-14-P1-2026-02-27",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0085",
+      "obligacionId": "OB-DES-14-P1-2026-03-13",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0086",
+      "obligacionId": "OB-DES-14-P1-2026-03-20",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0087",
+      "obligacionId": "OB-DES-14-P1-2026-03-27",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0089",
+      "obligacionId": "OB-DES-14-P1-2026-04-10",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    },
+    {
+      "id": "ASI-0090",
+      "obligacionId": "OB-DES-14-P1-2026-04-17",
+      "estado": "PRESENTE",
+      "tardanzaMinutos": 0,
+      "estadoFuente": "SIMULADO"
+    }
+  ],
+  "licencias": [
+    {
+      "id": "LIC-DEMO-01",
+      "agenteId": "AG-DEMO-01",
+      "designacionIds": [
+        "DES-01"
+      ],
+      "desde": "2026-03-10",
+      "hasta": "2026-03-20",
+      "estadoObjetivo": "PRESENTADA",
+      "tipoReferencia": "DEMO-SIN-NORMA",
+      "nota": "Cruza cambio de revista y horas: 6 + 5 días civiles, una solicitud."
+    },
+    {
+      "id": "LIC-DEMO-02",
+      "agenteId": "AG-DEMO-03",
+      "designacionIds": [
+        "DES-05"
+      ],
+      "desde": "2026-03-28",
+      "hasta": "2026-04-03",
+      "estadoObjetivo": "BORRADOR",
+      "tipoReferencia": "DEMO-SIN-NORMA",
+      "nota": "Cruza mes: 4 + 3 días civiles, una solicitud."
+    },
+    {
+      "id": "LIC-DEMO-03",
+      "agenteId": "AG-DEMO-05",
+      "designacionIds": [
+        "DES-07"
+      ],
+      "desde": "2026-04-01",
+      "hasta": "2026-04-02",
+      "estadoObjetivo": "BORRADOR",
+      "tipoReferencia": "DEMO-SIN-NORMA",
+      "nota": "Sin vigencia: no aplicar como licencia definitiva; caso negativo.",
+      "soloPruebaNegativa": true
+    }
+  ],
+  "cierresSolicitados": [
+    {
+      "id": "CIE-FEB-DEMO",
+      "mes": "2026-02",
+      "estadoObjetivo": "CERRADO",
+      "nota": "Solo ejecutar tras preflight real con calendario y obligaciones completas de fixture aislado; si no, conservar abierto y documentar."
+    },
+    {
+      "id": "CIE-MAR-DEMO",
+      "mes": "2026-03",
+      "estadoObjetivo": "ABIERTO"
+    },
+    {
+      "id": "CIE-ABR-DEMO",
+      "mes": "2026-04",
+      "estadoObjetivo": "ABIERTO"
+    }
+  ],
+  "documentosSolicitados": [
+    {
+      "id": "DOC-DEMO-01",
+      "tipo": "CONSTANCIA_SERVICIOS",
+      "agenteId": "AG-DEMO-01",
+      "desde": "2026-03-01",
+      "hasta": "2026-03-31",
+      "modo": "VISTA_PREVIA_NO_OFICIAL"
+    },
+    {
+      "id": "DOC-DEMO-02",
+      "tipo": "IL-01",
+      "mes": "2026-03",
+      "modo": "VISTA_PREVIA_NO_OFICIAL"
+    },
+    {
+      "id": "DOC-DEMO-03",
+      "tipo": "IL-02",
+      "mes": "2026-03",
+      "modo": "VISTA_PREVIA_NO_OFICIAL"
+    }
+  ],
+  "lotesPrueba": [
+    {
+      "id": "LOTE-DEMO-01",
+      "tipo": "DESIGNACIONES",
+      "filas": [
+        {
+          "id": "F1",
+          "agenteId": "AG-DEMO-01",
+          "ofertaId": "OF-PEI-A",
+          "desde": "2026-02-01",
+          "hasta": "2026-03-15",
+          "horasCatedra": 12,
+          "instrumento": "DEMO-01-1",
+          "resultadoEsperado": "COINCIDENCIA_SIN_CAMBIOS"
+        },
+        {
+          "id": "F2",
+          "agenteId": "AG-DEMO-06",
+          "ofertaId": "OF-BIB-B",
+          "desde": null,
+          "hasta": null,
+          "horasCatedra": 3,
+          "instrumento": null,
+          "resultadoEsperado": "CONCILIACION_PENDIENTE"
+        },
+        {
+          "id": "F3",
+          "agenteId": "AG-DEMO-02",
+          "ofertaId": "OF-PEP-A",
+          "desde": "2026-02-01",
+          "hasta": null,
+          "horasCatedra": 99,
+          "instrumento": "DEMO-CONTRADICCION",
+          "resultadoEsperado": "CONFLICTO_NO_APLICAR"
+        }
+      ],
+      "nota": "Cargar como prueba vía parser/mapeo; no insertar como filas operativas ni construir planHuella en cliente."
+    }
+  ],
+  "casosPrueba": [
+    {
+      "id": "CP-01",
+      "resultado": "AG-DEMO-01 suma 26 horas hasta 15/03 y 32 desde 16/03; alta simultánea que exceda umbral se trata según política de prueba."
+    },
+    {
+      "id": "CP-02",
+      "resultado": "LIC-DEMO-01 se divide en 6 y 5 días civiles sin duplicar; no equivale a saldo."
+    },
+    {
+      "id": "CP-03",
+      "resultado": "LIC-DEMO-02 incide 4 días en marzo y 3 en abril, sin doble consumo."
+    },
+    {
+      "id": "CP-04",
+      "resultado": "DES-06 baja el 31/03 y reingresa el 13/04; hueco sin vigencia."
+    },
+    {
+      "id": "CP-05",
+      "resultado": "DES-07 aparece en marzo pero no en abril; LIC-DEMO-03 se rechaza como definitiva."
+    },
+    {
+      "id": "CP-06",
+      "resultado": "Sin registro de asistencia no equivale a AUSENTE; las tardanzas son novedades."
+    },
+    {
+      "id": "CP-07",
+      "resultado": "Una rectificación posterior no modifica snapshot de documento anterior; solo vista previa si catálogo no acreditado."
+    },
+    {
+      "id": "CP-08",
+      "resultado": "Importación con F2/F3 requiere revisión; reintento con clave y planHuella no duplica registros."
+    },
+    {
+      "id": "CP-09",
+      "resultado": "Un cierre efectivo bloquea edición y compensación ordinarias; reapertura justificada genera nueva revisión."
+    }
+  ]
+}

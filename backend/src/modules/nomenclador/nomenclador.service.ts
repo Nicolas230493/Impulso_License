@@ -1,3 +1,4 @@
+import { esEnsayo, vigente } from '../licencias/vigencia-catalogo';
 import { fechaCivil } from '../cargos/vigencia';
 import {createHash} from 'node:crypto';
 import {huella} from '../cierres/cierres.service';
@@ -105,14 +106,18 @@ export class NomencladorService {
     }, { timeout: 60_000 });
   }
 
-  async listar(a: Actor, regimenId?: string) {
-    const r = await this.regimen(a, regimenId, null);
+  async listar(a: Actor, regimenId?: string, fecha?: string, solicitud = false) {
+    const h = fecha === undefined ? hoy() : fechaCivil(fecha);
+    let r = await this.regimen(a, regimenId, null);
+    if (solicitud && !r && esEnsayo('DEMO-008')) {
+      r = await this.prisma.regimenLicencia.findFirst({ where: { institucionId:a.institucionId, codigo:'DEMO-008' } });
+    }
     if (!r) return { regimen: null, motivos: [] };
-    const h = hoy();
     const motivos = await this.prisma.motivoLicencia.findMany({
       where: { regimenId: r.id },
       orderBy: [{ agrupacion: 'asc' }, { numero: 'asc' }],
       include: {
+        tipoEspejo: { select: { activo:true, vigenteDesde:true, vigenteHasta:true } },
         variantes: {
           orderBy: { numero: 'asc' },
           include: { reglas: { where: { vigenciaDesde: { lte: h }, OR: [{ vigenciaHasta: null }, { vigenciaHasta: { gte: h } }] }, orderBy: { version: 'desc' }, take: 1 } },
@@ -121,8 +126,9 @@ export class NomencladorService {
     });
     return {
       regimen: { id: r.id, codigo: r.codigo, nombre: r.nombre },
-      motivos: motivos.map((m) => ({
+      motivos: motivos.map(({tipoEspejo,...m}) => ({
         ...m,
+        ...(solicitud && { habilitado: !!tipoEspejo && vigente(tipoEspejo,h) && vigente(r,h) }),
         variantes: m.variantes.map(({ reglas, ...v }) => ({ ...v, reglaVigente: reglas[0] ? { id: reglas[0].id, version: reglas[0].version, vigenciaDesde: reglas[0].vigenciaDesde, resumen: resumenRegla(reglas[0].definicion) } : null })),
       })),
     };

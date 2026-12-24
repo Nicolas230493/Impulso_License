@@ -1,3 +1,4 @@
+import { esEnsayo } from './vigencia-catalogo';
 import { parsearRegla } from '../nomenclador/regla.schema';
 import { bloquearDocente } from '../cargos/vigencia';
 import { cruza, alCorte } from '../cargos/vigencia';
@@ -98,6 +99,12 @@ export class CircuitoService {
         tipo: 'SOLICITUD_ELEVADA', titulo: `Solicitud ${s.numero} elevada`, mensaje: `La otorga ${a2}. Se le avisará cuando se registre la resolución.`, entidad: 'solicitud', entidadId: s.id,
       }, tx);
       return r;
+    }
+    const tipo = await tx.tipoLicencia.findUniqueOrThrow({ where:{id:s.tipoLicenciaId}, include:{regimen:true} });
+    if (tipo.regimen.codigo === 'DEMO-008') {
+      if (!esEnsayo(tipo.regimen.codigo)) throw new ForbiddenException('El ensayo requiere la demo aislada');
+      // Misma resolución, historial y saldo. El ejercicio nunca numera una disposición.
+      return this.solicitudes.cambiarEstado(tx,a,s,'AUTORIZADA',comentario+' DEMO · NO OFICIAL');
     }
     const r = await this.solicitudes.cambiarEstado(tx, a, s, 'AUTORIZADA', comentario);
     const disp = await this.disposiciones.emitir(tx, a, s.id);

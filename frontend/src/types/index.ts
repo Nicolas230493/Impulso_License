@@ -148,7 +148,7 @@ export interface VarianteNomenclador {
   pctHaberes: number | null; formaPagoTexto: string | null; autoridad: string | null; otorgaTexto: string | null; observaciones: string | null; activa: boolean;
   reglaVigente: { id: string; version: number; vigenciaDesde: string; resumen: ResumenRegla | null } | null;
 }
-export interface MotivoNomenclador { id: string; codigo: string; nombre: string; agrupacion: number; planillaIL: string; activo: boolean; variantes: VarianteNomenclador[] }
+export interface MotivoNomenclador { habilitado?: boolean; id: string; codigo: string; nombre: string; agrupacion: number; planillaIL: string; activo: boolean; variantes: VarianteNomenclador[] }
 export interface Nomenclador { regimen: { id: string; codigo: string; nombre: string } | null; motivos: MotivoNomenclador[] }
 export interface Hallazgo { codigo: string; nivel: 'BLOQUEANTE' | 'EXCEPCIONABLE' | 'ADVERTENCIA'; mensaje: string }
 export interface Evaluacion {

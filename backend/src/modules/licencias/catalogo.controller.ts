@@ -16,8 +16,8 @@ export class CatalogoController {
   editarRegimen(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RegimenDto) { return this.svc.guardarRegimen(a, dto, id); }
 
   @Get('tipos-licencia')
-  tipos(@ActorActual() a: Actor, @Query('regimenId') regimenId?: string, @Query('vigentes') vigentes?: string) {
-    return this.svc.listarTipos(a, { regimenId, vigentes: vigentes === 'true' });
+  tipos(@ActorActual() a: Actor, @Query('regimenId') regimenId?: string, @Query('vigentes') vigentes?: string, @Query('fecha') fecha?: string) {
+    return this.svc.listarTipos(a, { regimenId, fecha, vigentes: vigentes === 'true' });
   }
   @Get('tipos-licencia/:id') tipo(@ActorActual() a: Actor, @Param('id', ParseUUIDPipe) id: string) { return this.svc.obtenerTipo(a, id); }
   @Post('tipos-licencia') @RequierePermisos(P.CATALOGO_GESTIONAR)

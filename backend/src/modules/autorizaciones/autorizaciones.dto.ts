@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { DecisionAutorizacion } from '@prisma/client';
 
 export class PasoDto {
@@ -21,6 +21,7 @@ export class DecisionDto {
   @IsEnum(DecisionAutorizacion) decision: DecisionAutorizacion;
   @ValidateIf((o) => o.decision !== 'APROBADA')
   @IsString({ message: 'Las observaciones y rechazos deben fundamentarse' })
+  @Matches(/\S/, { message: 'Indique un motivo para observar o rechazar' })
   @MaxLength(3000)
   observacion?: string;
 }

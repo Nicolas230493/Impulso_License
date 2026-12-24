@@ -3,6 +3,8 @@
 Sistema web de gestión integral de personal y licencias docentes (SPEC 01).
 Monorepo con **backend NestJS + Prisma + PostgreSQL** y **frontend React + Vite + Tailwind**.
 
+Para explorar el **IES Juan Mantovani** con datos ficticios, seguí la [guía de la demo aislada](docs/CARGA_INICIAL_MANTOVANI.md). Tiene su propia base temporal, cuentas y puertos. Los comandos generales de abajo inician el entorno habitual.
+
 ## Puesta en marcha rápida (Linux Mint o Windows 10)
 
 Requisitos: **Node 22 LTS** (22.12 o superior dentro de la línea 22; referencia exacta en `.nvmrc`), **Docker** con `docker compose` y git.

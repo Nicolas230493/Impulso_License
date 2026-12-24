@@ -1,4 +1,5 @@
 import { Tramos } from '../Tramos';
+import { esTipoSimulacion } from './tiposBorrador';
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -45,6 +46,7 @@ export default function SolicitudDetalle() {
   if (isLoading) return <Cargando />;
   if (!s) return <Alerta mensajes={mensajesError(errCarga)} />;
   const a = s.acciones;
+  const simulacionDemo = esTipoSimulacion(s.tipoLicencia);
   const faltantes = s.tipoLicencia.documentacionRequerida.filter((r) => !s.documentos.some((d) => d.tipoDocumento.toLowerCase() === r.toLowerCase()));
   const pasoActual = s.circuito?.pasos.find((p) => p.orden === s.pasoActual);
 
@@ -56,7 +58,7 @@ export default function SolicitudDetalle() {
         acciones={
           <>
             {a.editar && <Link to={`/solicitudes/${s.id}/editar`}><Boton variante="secundario"><Pencil className="size-4" /> Editar</Boton></Link>}
-            {a.presentar && <Boton cargando={ocupado} onClick={() => accion(() => api.post(`/solicitudes/${s.id}/presentar`, { version: s.version }), 'Solicitud presentada. Se notificó a Secretaría.')}><Send className="size-4" /> Presentar</Boton>}
+            {a.presentar && !simulacionDemo && <Boton cargando={ocupado} onClick={() => accion(() => api.post(`/solicitudes/${s.id}/presentar`, { version: s.version }), 'Solicitud presentada. Se notificó a Secretaría.')}><Send className="size-4" /> Presentar</Boton>}
             {a.tomar && <Boton cargando={ocupado} onClick={() => accion(() => api.post(`/solicitudes/${s.id}/tomar`, { version: s.version }), 'Solicitud recibida para revisión.')}><Inbox className="size-4" /> Recibir para revisión</Boton>}
             {a.decidir && <>
               <Boton variante="exito" onClick={() => setDialogo('APROBADA')}><Check className="size-4" /> Aprobar</Boton>
@@ -85,6 +87,7 @@ export default function SolicitudDetalle() {
           </div>
         )}
         {exito && <Alerta tipo="exito" mensajes={[exito]} />}
+        {simulacionDemo && <Alerta tipo="info" mensajes={['Esta licencia de prueba solo admite borradores. No se puede presentar ni autorizar.']} />}
         {s.estado === 'OBSERVADA' && <Alerta tipo="info" mensajes={[`Observación: ${s.historial.at(-1)?.comentario ?? ''}`, 'Corrija lo indicado y vuelva a presentar la solicitud.']} />}
         {a.decidir && pasoActual && <Alerta tipo="info" mensajes={[`Esta solicitud espera su intervención: ${pasoActual.nombre}.`]} />}
         {s.estado === 'PENDIENTE_DICTAMEN' && <Alerta tipo="info" mensajes={['Espera el dictamen de Reconocimientos Médicos. Sin dictamen dentro de las 24 h del reintegro, las faltas pasan a injustificadas (art. 313).']} />}

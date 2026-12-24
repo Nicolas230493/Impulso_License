@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditoriaService } from '../auditoria/auditoria.service';
 import { Actor } from '../../common/actor';
+import { fechaCivil } from '../cargos/vigencia';
 import { hoy, parseFecha } from '../../common/fechas';
 import { sensibilidadPorDefecto } from '../../common/sensitive/sensitive-data.policy';
 import { RegimenDto, TipoLicenciaDto } from './catalogo.dto';
@@ -31,14 +32,14 @@ export class CatalogoService {
   }
 
   /** Tipos de licencia. Con `vigentes` devuelve solo los utilizables hoy (para el formulario de solicitud). */
-  listarTipos(a: Actor, opts: { regimenId?: string; vigentes?: boolean }) {
-    const h = hoy();
+  listarTipos(a: Actor, opts: { regimenId?: string; vigentes?: boolean; fecha?: string }) {
+    const h = opts.fecha === undefined ? hoy() : fechaCivil(opts.fecha);
     const vig = opts.vigentes
       ? { activo: true, vigenteDesde: { lte: h }, OR: [{ vigenteHasta: null }, { vigenteHasta: { gte: h } }] }
       : {};
     return this.prisma.tipoLicencia.findMany({
       where: {
-        regimen: { institucionId: a.institucionId, ...(opts.vigentes && { activo: true }) },
+        regimen: { institucionId: a.institucionId, ...vig },
         regimenId: opts.regimenId,
         motivoId: null, // los tipos del nomenclador se eligen desde /nomenclador
         ...vig,

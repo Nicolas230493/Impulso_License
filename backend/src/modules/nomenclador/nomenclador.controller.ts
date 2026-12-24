@@ -51,7 +51,9 @@ export class NomencladorController {
   constructor(private svc: NomencladorService, private reglas: ReglasLicenciaService, private prisma: PrismaService) {}
 
   @Get()
-  listar(@ActorActual() a: Actor, @Query('regimenId') regimenId?: string) { return this.svc.listar(a, regimenId); }
+  listar(@ActorActual() a: Actor, @Query('regimenId') regimenId?: string, @Query('fecha') fecha?: string, @Query('solicitud') solicitud?: string) {
+    return this.svc.listar(a, regimenId, fecha, solicitud === 'true');
+  }
 
   @Post('importar/vista-previa') @HttpCode(200) @RequierePermisos(P.NOMENCLADOR_GESTIONAR) @SubirArchivo()
   vistaPrevia(@ActorActual() a: Actor, @Body() dto: ImportarDto, @UploadedFile() file?: ArchivoSubido) { return this.svc.vistaPrevia(a, file, dto.regimenId); }
