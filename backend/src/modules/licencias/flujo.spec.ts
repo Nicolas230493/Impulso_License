@@ -76,16 +76,18 @@ describe('verificación de documentos (hallazgo 14)', () => {
 describe('edición condicionada (hallazgo 16)', () => {
   it('si otra petición cambió el estado entre la lectura y la escritura, no modifica los datos (409)', async () => {
     const sol = almacen({ id: 's1', version: 0, estado: 'BORRADOR', docenteId: 'doc-1', solicitanteId: 'u-doc', institucionId: 'inst', designaciones: [], tipoLicenciaId: 't', fechaDesde: new Date('2026-12-01'), fechaHasta: new Date('2026-12-02'), motivo: 'original' });
+    const vigencia = { activo: true, vigenteDesde: new Date('2026-01-01'), vigenteHasta: null };
+    const tipo = { formaComputo: 'DIAS_CORRIDOS', codigo: 'T', ...vigencia, regimen: { codigo: 'R', ...vigencia } };
     const tx = {
       solicitudLicencia: sol,
-      tipoLicencia: { findFirst: jest.fn().mockResolvedValue({ formaComputo: 'DIAS_CORRIDOS' }) },
+      tipoLicencia: { findFirst: jest.fn().mockResolvedValue(tipo) },
       designacion: { findMany: jest.fn().mockResolvedValue([]) },
       solicitudDesignacion: { deleteMany: jest.fn(), createMany: jest.fn() },
     };
     const prisma = { $transaction: (fn: (t: unknown) => unknown) => fn(tx) };
     const svc = new SolicitudesService(prisma as never, { registrar: jest.fn() } as never, {} as never, {} as never, {} as never, {} as never);
     // Otra petición la presenta y la recibe mientras esta edición está en curso.
-    tx.tipoLicencia.findFirst.mockImplementation(async () => { sol.fila.estado = 'EN_REVISION'; sol.fila.version = 2; return { formaComputo: 'DIAS_CORRIDOS' }; });
+    tx.tipoLicencia.findFirst.mockImplementation(async () => { sol.fila.estado = 'EN_REVISION'; sol.fila.version = 2; return tipo; });
     await expect(svc.actualizar(actor({ docenteId: 'doc-1' }), 's1', { motivo: 'pisado' })).rejects.toBeInstanceOf(ConflictException);
     expect(sol.fila.motivo).toBe('original');
   });
